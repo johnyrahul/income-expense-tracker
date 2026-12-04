@@ -238,7 +238,9 @@ class TransactionRepository(private val db: AppDatabase) {
             // Card spends that an older version paired as transfers are re-guessed too.
             val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&
                 t.category in setOf(Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS)
-            if ((t.needsReview || ruleCategory || cardSpendAsTransfer) && (t.category != Categorizer.SELF_TRANSFER || cardSpendAsTransfer)) {
+            // Payments to people that an older version filed as Transfers without asking.
+            val unaskedTransfer = t.category == Categorizer.TRANSFERS && !confident
+            if ((t.needsReview || ruleCategory || cardSpendAsTransfer || unaskedTransfer) && (t.category != Categorizer.SELF_TRANSFER || cardSpendAsTransfer)) {
                 updated = updated.copy(category = category, needsReview = !confident)
             }
             if (updated != t) { txns.update(updated); changed++ }

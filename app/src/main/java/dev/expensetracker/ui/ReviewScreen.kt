@@ -100,13 +100,7 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
                 )
             }
             MessageBox(t.rawText, TransactionRepository.senderOf(t.sourceKey), t.timestamp)
-            Picker(
-                label = "Category",
-                selected = category,
-                options = categoriesFor(t.isIncome, t.category),
-                display = { it },
-                onSelect = { category = it },
-            )
+            CategoryChooser(t.isIncome, item.account?.kind, category) { category = it }
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },

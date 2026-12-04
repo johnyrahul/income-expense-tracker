@@ -112,14 +112,14 @@ object Categorizer {
         if (txn.mode in setOf(PaymentMode.UPI, PaymentMode.IMPS, PaymentMode.NEFT, PaymentMode.RTGS) ||
             (txn.mode == PaymentMode.OTHER && txn.accountKind == AccountKind.BANK && looksLikePerson(txn.merchant))
         ) {
+            // Paying a person could be spending, a transfer to your own account or a card bill:
+            // only the user knows, so ask (their answer is remembered per payee).
             if (P2M.containsMatchIn(rawText)) return CategoryGuess(OTHER, confident = false)
-            val toPerson = P2A.containsMatchIn(rawText) || looksLikePerson(txn.merchant)
-            return CategoryGuess(TRANSFERS, confident = toPerson)
+            return CategoryGuess(TRANSFERS, confident = false)
         }
         return CategoryGuess(OTHER, confident = false)
     }
 
-    private val P2A = Regex("""\bupi/p2a/""", RegexOption.IGNORE_CASE)
     private val P2M = Regex("""\bupi/p2m/""", RegexOption.IGNORE_CASE)
     private val BUSINESS_WORD = Regex(
         """\b(store|stores|mart|enterprises?|traders?|trading|medicals?|pharma\w*|pvt|private|ltd|limited|llp|services?|hotel|restaurant|bakery|shop|agency|agencies|cent(re|er)|industries|solutions|tech\w*|motors|foods?|hospital|clinic|stall|general|super ?market|payments?|bank|india|co)\b|@|\d""",
