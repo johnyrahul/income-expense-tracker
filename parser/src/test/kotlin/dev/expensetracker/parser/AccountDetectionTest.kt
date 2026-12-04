@@ -211,4 +211,63 @@ class AccountDetectionTest {
             ),
         )
     }
+
+    @Test fun axisNachSipIsInvestment() {
+        val text = "Debit INR 5000.00 A/c no. XX1648 05-11-26 08:12:44 NACH-DR- ICICIPRUDENTIALMF NACH Not you? SMS BLOCKALL 1648 to 919951860002 - Axis Bank"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("1648", t.accountLast4)
+        assertEquals("Axis", t.bank)
+        val c = Categorizer.categorize(t, text)
+        assertEquals("Investments", c.category)
+        assertTrue(c.confident)
+    }
+
+    @Test fun otherNachDebitGoesToReview() {
+        val text = "Debit INR 12000.00 A/c no. XX1648 05-11-26 08:12:44 NACH-DR- BAJAJ FINANCE LTD - Axis Bank"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(false, Categorizer.categorize(t, text).confident)
+    }
+
+    @Test fun axisAchDebitToBseIsInvestment() {
+        val text = "Debit INR 5000.00\nAxis Bank A/c XX1648\n04-12-26 07:23:46\nACH-DR-BD-BSE Limited-TXVN\nWhatsApp BAL to 9225792257\nNot You? SMS BLOCKALL CustID to 919951860002"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(500000L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("1648", t.accountLast4)
+        assertEquals("Axis", t.bank)
+        assertEquals("BD-BSE Limited", t.merchant)
+        assertEquals("Investments", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun axisNachProcessedNoteIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "NACH debit towards BD-BSE Limited for INR 10,000.00 with UMRN UTIB7012345678901234 has been successfully processed in A/c no. XX1648 today - Axis Bank",
+                "AX-AXISBK-S",
+            ),
+        )
+    }
+
+    @Test fun mandateSetupAndDishonourAreIgnored() {
+        assertNull(TransactionParser.parse("UPI mandate set up for Google for INR 89.00 on your A/c XX1648. - Axis Bank", "AX-AXISBK-S"))
+        assertNull(TransactionParser.parse("Your NACH premium of Rs.13367.00 for policy 123456789 is dishonoured by your Bank. -LIC", "JD-LICIND-S"))
+    }
+
+    @Test fun upiToCredIsCardBill() {
+        val text = "Sent Rs.25,000.00 From HDFC Bank A/C *8532 To CRED Club On 01/12/26 Ref 433812345678 Not You? Call 18002586161"
+        val t = parse(text, "AD-HDFCBK")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(Categorizer.CARD_BILL, Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun credAppSmsIsIgnored() {
+        assertNull(TransactionParser.parse("payment of Rs.25,000 towards your HDFC Bank credit card ending 1537 is successful. - CRED", "VM-CREDIN-S"))
+    }
+
+    @Test fun creditedIsNotCred() {
+        val text = "Rs.500 credited to your A/c XX8532 by UPI from SURESH. -HDFC Bank"
+        val t = parse(text, "AD-HDFCBK")
+        assertEquals(TxnType.CREDIT, t.type)
+    }
 }

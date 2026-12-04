@@ -17,7 +17,10 @@ object TransactionParser {
         Regex("""\bis due\b|\bdue (date|on)\b|minimum amount due|total amount due""", RegexOption.IGNORE_CASE),
         Regex("""\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b""", RegexOption.IGNORE_CASE),
         Regex("""\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)""", RegexOption.IGNORE_CASE),
-        Regex("""\b(declined|failed|unsuccessful|reversed? request)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(declined|failed|unsuccessful|dishonou?red|bounced|reversed? request)\b""", RegexOption.IGNORE_CASE),
+        // Mandate set-ups, and Axis's "NACH debit ... with UMRN ... processed" note that duplicates its
+        // separate "Debit INR ... ACH-DR-<payee>" alert for the same debit.
+        Regex("""\bmandate\b.{0,30}\b(set ?up|created|registered|registration)\b|\bumrn\b""", RegexOption.IGNORE_CASE),
         Regex("""\bearned you\b.{0,40}\brewards?\b""", RegexOption.IGNORE_CASE),
         Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(loan|card) application\b|\bapplication (no|number|id|ref)\b""", RegexOption.IGNORE_CASE),
@@ -26,7 +29,7 @@ object TransactionParser {
 
     // Verb forms only, so "credit card" / "debit card" don't count as a direction.
     private val DEBIT_WORDS = Regex(
-        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|payment of .{0,40}? (made|done))\b""",
+        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done))\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_WORDS = Regex(
@@ -84,6 +87,8 @@ object TransactionParser {
     // Words after which the merchant/payee name ends.
     private const val STOP = """(?=\s+(?:on|ref(?:no)?|refno|upi|via|using|avl|avbl|not|if|from|thru|through|with|dated|at|bal|info|call|sms|txn|transaction|is|has|clear|for|-)\b|\s*[.;(,]\s|\s*[;(]|\s*\.$|$)"""
     private val DEBIT_PAYEE = listOf(
+        // "ACH-DR-BD-BSE Limited-TXVN": payee, then a short reference code.
+        Regex("""\bn?ach-?\s*dr-\s*([A-Za-z][A-Za-z0-9&' .\-]{1,50}?)(?:-[A-Za-z0-9]{2,8})?(?=\s+(?:whatsapp|not you|avl|bal)\b|\s*$)""", RegexOption.IGNORE_CASE),
         Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)$STOP""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:to|towards|trf to|transfer to|paid to|sent to)\s+(?:vpa\s+)?([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)$STOP""", RegexOption.IGNORE_CASE),
         Regex(""";\s*([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+credited""", RegexOption.IGNORE_CASE),
@@ -101,7 +106,11 @@ object TransactionParser {
     /**
      * @param sender SMS sender id (e.g. "VM-HDFCBK") or email From address, used to identify the bank.
      */
+    /** Payment apps (CRED) repeat what the bank and the card already reported. */
+    private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
+        if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         val text = rawText.replace(Regex("""\s+"""), " ").trim()
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null

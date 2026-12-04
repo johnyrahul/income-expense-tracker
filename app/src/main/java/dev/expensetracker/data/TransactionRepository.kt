@@ -182,7 +182,12 @@ class TransactionRepository(private val db: AppDatabase) {
             }
             if (dup) { txns.delete(t.id); changed++; continue }
             var updated = t.copy(accountId = account?.id, isIncome = p.type == TxnType.CREDIT, mode = p.mode.name)
-            if (p.isInvestment && t.category != "Investments") updated = updated.copy(category = "Investments", needsReview = false)
+            // Re-guess categories the user hasn't confirmed, and apply new transfer/investment rules.
+            val (category, confident) = categorize(p, t.rawText)
+            val ruleCategory = confident && category in RECHECKED_CATEGORIES
+            if ((t.needsReview || ruleCategory) && t.category != Categorizer.SELF_TRANSFER) {
+                updated = updated.copy(category = category, needsReview = !confident)
+            }
             if (updated != t) { txns.update(updated); changed++ }
             kept += updated
         }
@@ -310,6 +315,7 @@ class TransactionRepository(private val db: AppDatabase) {
 
     companion object {
         private const val DAY = 24 * 60 * 60 * 1000L
+        private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
 
         /** Lowercase letters and digits only, so invisible spacing differences don't matter. */
