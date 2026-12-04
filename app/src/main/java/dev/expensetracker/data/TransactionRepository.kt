@@ -71,10 +71,17 @@ class TransactionRepository(private val db: AppDatabase) {
      * (UPI/IMPS/NEFT/RTGS) within 2 hours, so unrelated same-amount payments aren't paired.
      */
     private suspend fun linkSelfTransfer(t: Txn) {
+        if (linkCardPayment(t)) return
         if (t.accountId == null || t.category in Categorizer.NON_SPEND_CATEGORIES) return
-        val savingsIds = accounts.getAll().filter { it.isSavings }.map { it.id }.toSet()
+        val all = accounts.getAll()
+        val savingsIds = all.filter { it.isSavings }.map { it.id }.toSet()
+        val notMine = all.filter { it.ownership == Ownership.NOT_MINE }.map { it.id }.toSet()
+        if (t.accountId in notMine) return
         val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
-            .filter { it.accountId != null && it.accountId != t.accountId && it.category !in Categorizer.NON_SPEND_CATEGORIES }
+            .filter {
+                it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine &&
+                    it.category !in Categorizer.NON_SPEND_CATEGORIES
+            }
         val match = near.filter { other ->
             val credit = if (t.isIncome) t else other
             val gap = kotlin.math.abs(other.timestamp - t.timestamp)
@@ -88,6 +95,39 @@ class TransactionRepository(private val db: AppDatabase) {
         if (match == null && !isSavingsDeposit) return
         txns.update(t.copy(category = Categorizer.SELF_TRANSFER, needsReview = false))
         match?.let { txns.update(it.copy(category = Categorizer.SELF_TRANSFER, needsReview = false)) }
+    }
+
+    /**
+     * Paying your own credit card from your bank account is a card bill payment, not a self
+     * transfer: the card's "payment received" credit and the bank debit of the same amount
+     * (within 3 days, since cards post payments late) are both marked Credit Card Bill.
+     * Returns true when [t] was handled as one side of a card payment.
+     */
+    private suspend fun linkCardPayment(t: Txn): Boolean {
+        val accountId = t.accountId ?: return false
+        val all = accounts.getAll().associateBy { it.id }
+        val own = all[accountId] ?: return false
+        if (own.ownership == Ownership.NOT_MINE) return false
+        val isCardCredit = t.isIncome && own.kind == AccountKinds.CREDIT_CARD
+        val isBankDebit = !t.isIncome && own.kind == AccountKinds.BANK
+        if (!isCardCredit && !isBankDebit) return false
+        // The card side must be a recognised card payment (not a refund or cashback on the card).
+        if (isCardCredit && t.category != Categorizer.CARD_BILL) return false
+        val match = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
+            .filter { other ->
+                val acc = other.accountId?.let { all[it] } ?: return@filter false
+                acc.ownership != Ownership.NOT_MINE &&
+                    if (isCardCredit) acc.kind == AccountKinds.BANK
+                    else acc.kind == AccountKinds.CREDIT_CARD && other.category == Categorizer.CARD_BILL
+            }
+            .minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) }
+            ?: return t.category == Categorizer.CARD_BILL
+        for (x in listOf(t, match)) {
+            if (x.category != Categorizer.CARD_BILL || x.needsReview) {
+                txns.update(x.copy(category = Categorizer.CARD_BILL, needsReview = false))
+            }
+        }
+        return true
     }
 
     suspend fun setSavings(account: Account, savings: Boolean) = db.withTransaction {
