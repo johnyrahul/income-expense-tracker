@@ -56,7 +56,11 @@ screen_has() {
 # Wait until text appears (retrying), or fail.
 wait_for() {
   for _ in $(seq 1 15); do screen_has "$1" && return 0; sleep 2; done
-  echo "Timed out waiting for '$1'"; shot timeout; exit 1
+  echo "Timed out waiting for '$1'"; shot timeout
+  echo "--- crash / error log ---"
+  adb logcat -d | grep -E -A 40 "FATAL EXCEPTION|AndroidRuntime" | head -120 || true
+  adb logcat -d -s ExpenseTracker:* ExpenseTracker.Gmail:* | tail -40 || true
+  exit 1
 }
 # Tap, then confirm the expected screen opened (retry once: the list may shift while SMS arrive).
 open_screen() {
