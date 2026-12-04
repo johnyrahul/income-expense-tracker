@@ -123,3 +123,14 @@ data class TxnWithAccount(
     @androidx.room.Relation(parentColumn = "accountId", entityColumn = "id")
     val account: Account?,
 )
+
+/**
+ * A monthly spending limit for a category. [month] is "YYYY-MM" for one month only, or "" for
+ * every month (a month-specific limit wins over the every-month one).
+ */
+@Entity(tableName = "budgets", primaryKeys = ["month", "category"])
+data class Budget(
+    val month: String,
+    val category: String,
+    val amountPaise: Long,
+)

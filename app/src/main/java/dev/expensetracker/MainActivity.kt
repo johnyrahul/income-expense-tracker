@@ -30,6 +30,7 @@ import dev.expensetracker.ui.MainViewModel
 import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
+import dev.expensetracker.ui.BudgetScreen
 import dev.expensetracker.ui.SummaryScreen
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +108,7 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onReview = { nav.navigate("review") },
                 onSettings = { nav.navigate("settings") },
                 onAccounts = { nav.navigate("accounts") },
+                onBudget = { nav.navigate("budget") },
             )
         }
         composable("review") {
@@ -120,5 +122,6 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
             SettingsScreen(vm, snackbar, onBack = { nav.popBackStack() }, onAccounts = { nav.navigate("accounts") })
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
+        composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
     }
 }

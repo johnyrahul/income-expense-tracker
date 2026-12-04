@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Card
@@ -58,6 +59,7 @@ fun SummaryScreen(
     onReview: () -> Unit,
     onSettings: () -> Unit,
     onAccounts: () -> Unit,
+    onBudget: () -> Unit,
 ) {
     val summary by vm.summary.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
@@ -65,12 +67,16 @@ fun SummaryScreen(
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
     val gmail by vm.gmail.collectAsStateWithLifecycle()
     val unreviewedAccounts by vm.unreviewedAccounts.collectAsStateWithLifecycle()
+    val budget by vm.budget.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Expense Tracker") },
-                actions = { IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") } },
+                actions = {
+                    IconButton(onClick = onBudget) { Icon(Icons.Default.Savings, "Budget") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
+                },
             )
         },
         floatingActionButton = {
@@ -97,6 +103,9 @@ fun SummaryScreen(
                 )
             }
             item { Totals(summary) }
+            if (budget.lines.isNotEmpty()) {
+                item { BudgetBanner(budget, onBudget) }
+            }
             if (gmail.needsSignIn && gmail.email.isNotBlank()) {
                 item { SignInBanner(onSettings) }
             }
@@ -139,7 +148,7 @@ fun SummaryScreen(
 }
 
 @Composable
-private fun MonthHeader(month: YearMonth, onPrev: () -> Unit, onNext: () -> Unit) {
+internal fun MonthHeader(month: YearMonth, onPrev: () -> Unit, onNext: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,6 +215,28 @@ private fun ReviewBanner(count: Int, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BudgetBanner(b: BudgetMonth, onClick: () -> Unit) {
+    val over = b.overCount
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = if (over > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Budget: ${formatPaise(b.spentInBudgetPaise)} of ${formatPaise(b.limitPaise)}",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                if (over == 0) "Within budget so far. Tap for details." else "Over budget on $over ${if (over == 1) "head" else "heads"}. Tap for details.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

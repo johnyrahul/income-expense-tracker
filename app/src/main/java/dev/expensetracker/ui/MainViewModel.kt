@@ -33,6 +33,24 @@ import java.time.YearMonth
 
 data class CategoryTotal(val category: String, val totalPaise: Long)
 
+/** One budget head for a month: its limit (null when only spent, not budgeted) and what was spent. */
+data class BudgetLine(val category: String, val limitPaise: Long?, val spentPaise: Long, val oneMonthOnly: Boolean) {
+    val overPaise: Long get() = limitPaise?.let { spentPaise - it } ?: 0
+    val isOver: Boolean get() = limitPaise != null && spentPaise > limitPaise
+}
+
+data class BudgetMonth(
+    val month: YearMonth,
+    /** Budgeted heads, most overspent first. */
+    val lines: List<BudgetLine> = emptyList(),
+    /** Spending in categories without a budget. */
+    val unbudgeted: List<CategoryTotal> = emptyList(),
+) {
+    val limitPaise: Long get() = lines.sumOf { it.limitPaise ?: 0 }
+    val spentInBudgetPaise: Long get() = lines.sumOf { it.spentPaise }
+    val overCount: Int get() = lines.count { it.isOver }
+}
+
 data class MonthSummary(
     val month: YearMonth,
     val incomePaise: Long = 0,
@@ -85,6 +103,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = filtered,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MonthSummary(YearMonth.now()))
+
+    // ---- Budgets ----
+
+    /** Spending per category in a list of transactions (own accounts, no transfers or card bills). */
+    private fun spendByCategory(list: List<TxnWithAccount>): Map<String, Long> =
+        list.filter {
+            !it.txn.isIncome && it.account?.ownership != Ownership.NOT_MINE &&
+                it.txn.category !in Categorizer.NON_SPEND_CATEGORIES
+        }.groupBy { it.txn.category }.mapValues { (_, items) -> items.sumOf { it.txn.amountPaise } }
+
+    /** Limits that apply in [month]: every-month ones, overridden by ones set for that month. */
+    private fun limitsFor(budgets: List<dev.expensetracker.data.Budget>, month: YearMonth): Map<String, Pair<Long, Boolean>> {
+        val key = month.toString()
+        val every = budgets.filter { it.month.isEmpty() }.associate { it.category to (it.amountPaise to false) }
+        val only = budgets.filter { it.month == key }.associate { it.category to (it.amountPaise to true) }
+        return every + only
+    }
+
+    private fun budgetMonth(month: YearMonth, list: List<TxnWithAccount>, budgets: List<dev.expensetracker.data.Budget>): BudgetMonth {
+        val spent = spendByCategory(list)
+        val limits = limitsFor(budgets, month)
+        val lines = limits.map { (c, l) -> BudgetLine(c, l.first, spent[c] ?: 0, l.second) }
+            .sortedWith(compareByDescending<BudgetLine> { it.isOver }.thenByDescending { it.overPaise })
+        val unbudgeted = spent.filterKeys { it !in limits }.map { (c, v) -> CategoryTotal(c, v) }.sortedByDescending { it.totalPaise }
+        return BudgetMonth(month, lines, unbudgeted)
+    }
+
+    val budget: StateFlow<BudgetMonth> = combine(
+        _month.flatMapLatest { m -> repo.month(m) },
+        _month,
+        repo.budgets,
+    ) { list, m, budgets -> budgetMonth(m, list, budgets) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BudgetMonth(YearMonth.now()))
+
+    /** The six months up to the selected one, oldest first, for the budget history. */
+    val budgetHistory: StateFlow<List<BudgetMonth>> = combine(
+        _month.flatMapLatest { m -> repo.months(m.minusMonths(5), m.plusMonths(1)) },
+        _month,
+        repo.budgets,
+    ) { list, m, budgets ->
+        (5 downTo 0).map { back ->
+            val month = m.minusMonths(back.toLong())
+            budgetMonth(month, list.filter { YearMonth.from(java.time.Instant.ofEpochMilli(it.txn.timestamp).atZone(java.time.ZoneId.systemDefault())) == month }, budgets)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    fun setBudget(category: String, amountPaise: Long, onlyThisMonth: Boolean) = viewModelScope.launch {
+        repo.setBudget(category, amountPaise, if (onlyThisMonth) _month.value else null)
+        // An every-month limit set while viewing a month replaces that month's own limit.
+        if (!onlyThisMonth) repo.deleteBudget(category, _month.value)
+    }
+
+    fun deleteBudget(line: BudgetLine) = viewModelScope.launch {
+        repo.deleteBudget(line.category, if (line.oneMonthOnly) _month.value else null)
+    }
+
+    fun showMonth(month: YearMonth) { if (month <= YearMonth.now()) _month.value = month }
 
     private val _message = MutableStateFlow<String?>(null)
     /** One-off status text shown in a snackbar. */

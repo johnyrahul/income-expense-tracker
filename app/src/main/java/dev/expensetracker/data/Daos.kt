@@ -144,3 +144,15 @@ interface MerchantRuleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rule: MerchantRule)
 }
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budgets")
+    fun observeAll(): Flow<List<Budget>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(budget: Budget)
+
+    @Query("DELETE FROM budgets WHERE month = :month AND category = :category")
+    suspend fun delete(month: String, category: String)
+}
