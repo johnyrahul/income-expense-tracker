@@ -25,6 +25,38 @@ class Settings(context: Context) {
         get() = prefs.getString("last_email_status", "").orEmpty()
         set(v) = prefs.edit { putString("last_email_status", v) }
 
+    /** When Gmail was last checked (successfully or not), and what happened. */
+    var lastEmailCheckAt: Long
+        get() = prefs.getLong("last_email_check_at", 0)
+        set(v) = prefs.edit { putLong("last_email_check_at", v) }
+
+    var lastEmailAdded: Int
+        get() = prefs.getInt("last_email_added", 0)
+        set(v) = prefs.edit { putInt("last_email_added", v) }
+
+    var lastEmailScanned: Int
+        get() = prefs.getInt("last_email_scanned", 0)
+        set(v) = prefs.edit { putInt("last_email_scanned", v) }
+
+    /** Last Gmail sign-in or sync error, shown in Settings until the next success. */
+    var gmailLastError: String
+        get() = prefs.getString("gmail_last_error", "").orEmpty()
+        set(v) = prefs.edit { putString("gmail_last_error", v) }
+
+    var gmailLastErrorAt: Long
+        get() = prefs.getLong("gmail_last_error_at", 0)
+        set(v) = prefs.edit { putLong("gmail_last_error_at", v) }
+
+    fun recordGmailError(message: String) {
+        gmailLastError = message
+        gmailLastErrorAt = System.currentTimeMillis()
+    }
+
+    fun clearGmailError() {
+        gmailLastError = ""
+        gmailLastErrorAt = 0
+    }
+
     /** Set once the user has signed in with Google and granted Gmail read access. */
     var gmailAddress: String
         get() = prefs.getString("gmail_address", "").orEmpty()
