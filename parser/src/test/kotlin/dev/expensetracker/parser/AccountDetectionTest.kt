@@ -295,4 +295,65 @@ class AccountDetectionTest {
             ),
         )
     }
+
+    @Test fun epfoPassbookIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Dear XXXXXXXX1415, your passbook balance against KRXXXXXXXXXXXXXX1234 is Rs. 1,10,152/-. Contribution of Rs. 2,350/- for due month Nov-26 has been received.",
+                "VA-EPFOHO-G",
+            ),
+        )
+    }
+
+    @Test fun merchantWalletCashbackIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Rs. 8.12 added to Zomato Money (on mobile ending with **0847). Use it on your next order. -Zomato",
+                "JD-ZOMATO-S",
+            ),
+        )
+    }
+
+    @Test fun fundConfirmationWithMaskedFolioIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Your SIP of 03/12/2026 for Rs.9999.50 under Folio XXXXXXX7906 in Mirae Asset Large and Midcap Fund-Direct Plan-Growth has been processed.",
+                "VM-MIRAEA-S",
+            ),
+        )
+    }
+
+    @Test fun tollWithoutFastagWordIsWalletPerTag() {
+        val text = "INR 90 toll paid from IDFC FIRST Bank Tag 3XXX3320 for vehicle no. KL08BG3688 at Paliyekkara Toll plaza on 02-12-2026 10:11. Avl Bal INR 410."
+        val t = parse(text, "AX-IDFCFB-S")
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals("3320", t.accountLast4)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("Transport", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun rupayCardOnUpiIsCardSpendWithMerchant() {
+        val text = "INR 192.00 spent on YES BANK Card X1662 @UPI_C M MEDICALS 27-07-2026 05:23:50 pm. Avl Lmt INR 50,000.00"
+        val t = parse(text, "VM-YESBNK-S")
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("C M MEDICALS", t.merchant)
+        assertTrue(Categorizer.categorize(t, text).category != Categorizer.TRANSFERS)
+    }
+
+    @Test fun upiToPersonIsConfidentTransfer() {
+        val text = "INR 3000.00 debited\nA/c no. XX1648\n03-12-26, 12:43:39\nUPI/P2A/433812345678/RAMESH KUMAR\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank"
+        val c = Categorizer.categorize(parse(text, "AD-AXISBK-S"), text)
+        assertEquals(Categorizer.TRANSFERS, c.category)
+        assertTrue(c.confident)
+        val hdfc = "Sent Rs.4000.00 From HDFC Bank A/C *8532 To RAMESH KUMAR On 20/08/26 Ref 433812345678 Not You? Call 18002586161"
+        assertTrue(Categorizer.categorize(parse(hdfc, "AD-HDFCBK"), hdfc).confident)
+    }
+
+    @Test fun axisAchDebitsSecondsApartAllParse() {
+        for ((amt, time) in listOf("10000.00" to "06:57:58", "5000.00" to "06:57:50", "10000.00" to "06:57:55")) {
+            val text = "Debit INR $amt\nAxis Bank A/c XX1648\n01-12-26 $time\nACH-DR-BD-BSE Limited-TXVN\nWhatsApp BAL to 7036165000\nNot You? SMS BLOCKALL CustID to 919951860002"
+            val t = parse(text, "AX-AXISBK-S")
+            assertEquals("Investments", Categorizer.categorize(t, text).category)
+        }
+    }
 }

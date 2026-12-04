@@ -22,7 +22,9 @@ object TransactionParser {
         // separate "Debit INR ... ACH-DR-<payee>" alert for the same debit.
         Regex("""\bmandate\b.{0,30}\b(set ?up|created|registered|registration)\b|\bumrn\b""", RegexOption.IGNORE_CASE),
         Regex("""\bearned you\b.{0,40}\brewards?\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bpassbook balance\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
+        // Merchant wallet cashback ("Rs. 8.12 added to Zomato Money"): not a bank or card transaction.
+        Regex("""\badded to (your )?[A-Za-z]+ (money|wallet|cash|credits|coins|points)\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(loan|card) application\b|\bapplication (no|number|id|ref)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bbill (generated|statement)\b|\bstatement (is|has been) generated\b""", RegexOption.IGNORE_CASE),
     )
@@ -76,7 +78,11 @@ object TransactionParser {
         """(?:upi\s*ref(?:\s*no)?|ref(?:erence)?\s*(?:no|number|id)?|rrn|txn\s*(?:id|no)|transaction\s*id|utr|imps\s*ref)\s*[:.#-]?\s*([A-Za-z0-9]{6,})""",
         RegexOption.IGNORE_CASE,
     )
-    private val UPI_PATH = Regex("""UPI/(?:P2[AM]|CR|DR)?/?\d{6,}/([^/\s.]+)""", RegexOption.IGNORE_CASE)
+    // "UPI/P2A/433812345678/RAMESH KUMAR Not you?...": the name may have spaces.
+    private val UPI_PATH = Regex(
+        """UPI/(?:P2[AM]|CR|DR)?/?\d{6,}/([A-Za-z0-9&'@_\- ]+?)(?=\s+(?:not\s+you|avl|avbl|bal|ref|on|whatsapp|axis|if)\b|\s*[/.,]|\s*$)""",
+        RegexOption.IGNORE_CASE,
+    )
     private val CREDIT_CARD = Regex("""\bcredit\s*card\b|\bcc\s*(no|ending|x)|\bavl\.?\s*(credit\s*)?(lmt|limit)\b|\bavailable\s+(credit\s+)?limit\b""", RegexOption.IGNORE_CASE)
     private val CARD_BILL = Regex(
         """(credit\s*card|\bcard)\s*(bill|payment|dues)|payment\s.{0,40}?(received|credited).{0,40}?card|towards\s.{0,30}?credit\s*card|\bcc\s*(bill|payment)|bbps.{0,30}credit\s*card""",
@@ -87,6 +93,8 @@ object TransactionParser {
     // Words after which the merchant/payee name ends.
     private const val STOP = """(?=\s+(?:on|ref(?:no)?|refno|upi|via|using|avl|avbl|not|if|from|thru|through|with|dated|at|bal|info|call|sms|txn|transaction|is|has|clear|for|-)\b|\s*[.;(,]\s|\s*[;(]|\s*\.$|$)"""
     private val DEBIT_PAYEE = listOf(
+        // RuPay card on UPI: "spent on YES BANK Card X1662 @UPI_C M MEDICALS 27-07-2026 05:23:50 pm".
+        Regex("""@upi_([A-Za-z0-9][A-Za-z0-9&' .\-]{1,50}?)\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}""", RegexOption.IGNORE_CASE),
         // "ACH-DR-BD-BSE Limited-TXVN": payee, then a short reference code.
         Regex("""\bn?ach-?\s*dr-\s*([A-Za-z][A-Za-z0-9&' .\-]{1,50}?)(?:-[A-Za-z0-9]{2,8})?(?=\s+(?:whatsapp|not you|avl|bal)\b|\s*$)""", RegexOption.IGNORE_CASE),
         Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)$STOP""", RegexOption.IGNORE_CASE),
@@ -109,8 +117,12 @@ object TransactionParser {
     /** Payment apps (CRED) repeat what the bank and the card already reported. */
     private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
 
+    /** Senders that never report the user's own money moving (EPFO passbook updates). */
+    private val NON_TRANSACTION_SENDER = Regex("""(?:^|-)(epfo\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
+        if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
         val text = rawText.replace(Regex("""\s+"""), " ").trim()
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null
@@ -169,13 +181,24 @@ object TransactionParser {
         )
     }
 
-    private fun findAccountNumber(text: String): String? {
+    /** Numbers that look like masked accounts but aren't: phone numbers, fund folios. */
+    private val NOT_ACCOUNT_NUMBER = Regex(
+        """\b(?:mobile|phone|mob)\s*(?:no\.?|number)?\s*(?:ending\s*(?:with|in)?)?\s*[:.]?\s*[x*#]*\d+|\bfolio\s*(?:no\.?|number)?\s*[:.]?\s*[x*\d/]+""",
+        RegexOption.IGNORE_CASE,
+    )
+    // FASTag: "Tag 3XXX3320" names the tag, one per vehicle.
+    private val TAG_NUMBER = Regex("""\btag\s*(?:no\.?|id|number)?\s*[:.]?\s*[0-9xX*]*?(\d{4})\b""", RegexOption.IGNORE_CASE)
+
+    private fun findAccountNumber(rawText: String): String? {
+        val text = NOT_ACCOUNT_NUMBER.replace(rawText, " ")
+        if (FASTAG.containsMatchIn(text)) TAG_NUMBER.find(text)?.let { return it.groupValues[1] }
         ACCOUNT.find(text)?.let { m -> return (m.groups[1] ?: m.groups[2])!!.value.takeLast(4) }
         ACCOUNT_FALLBACK.find(text)?.let { return it.groupValues[1].takeLast(4) }
         return SMS_BLOCK_NUMBER.find(text)?.groupValues?.get(1)
     }
 
-    private val FASTAG = Regex("""\bfastag\b""", RegexOption.IGNORE_CASE)
+    // Toll alerts may not say "FASTag": "toll paid from IDFC FIRST Bank Tag 3XXX3320".
+    private val FASTAG = Regex("""\bfastag\b|\btoll\b.{0,80}\btag\b|\btag\b.{0,80}\btoll\b""", RegexOption.IGNORE_CASE)
 
     private fun accountKind(text: String, type: TxnType, isBillPayment: Boolean): AccountKind = when {
         // The FASTag issuer's own alerts (tolls, recharges): a prepaid wallet, not a bank account.

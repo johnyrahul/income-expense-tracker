@@ -29,7 +29,7 @@ object Categorizer {
         "Groceries" to listOf("bigbasket", "blinkit", "zepto", "dmart", "instamart", "grocery", "grofers", "jiomart", "more retail", "reliance fresh", "spencer", "nature's basket", "supermarket", "kirana", "bbnow"),
         "Shopping" to listOf("amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "tata cliq", "croma", "reliance digital", "decathlon", "ikea", "lifestyle", "westside", "zara", "h&m", "uniqlo", "lenskart"),
         "Fuel" to listOf("petrol", "fuel", "hpcl", "bpcl", "indian oil", "iocl", "shell", "nayara", "filling station"),
-        "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "parking", "namma yatri", "bmtc", "best bus"),
+        "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "toll", "parking", "namma yatri", "bmtc", "best bus"),
         "Bills & Utilities" to listOf("electricity", "bescom", "tneb", "msedcl", "tata power", "adani elec", "airtel", "jio", "vodafone", "bsnl", "broadband", "act fibernet", "recharge", "dth", "tata play", "water bill", "indane", "bharatgas", "hp gas", "postpaid", "bill pay", "billdesk", "bbps"),
         "Rent" to listOf("rent", "nobroker", "housing.com", "maintenance"),
         "Entertainment" to listOf("netflix", "spotify", "hotstar", "prime video", "primevideo", "bookmyshow", "pvr", "inox", "youtube", "sonyliv", "zee5", "jiocinema", "steam", "playstation"),
@@ -89,14 +89,37 @@ object Categorizer {
         // A keyword in the merchant name is a strong signal.
         match(rules, merchant)?.let { return CategoryGuess(it, confident = true) }
         if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.ATM) return CategoryGuess("Cash Withdrawal", true)
-        // A keyword elsewhere in the message is weaker: ask the user.
-        match(rules, text)?.let { return CategoryGuess(it, confident = txn.type == TxnType.CREDIT) }
+        // A keyword elsewhere in the message: trusted unless the message names a different merchant.
+        match(rules, text)?.let { return CategoryGuess(it, confident = txn.type == TxnType.CREDIT || txn.merchant.isNullOrBlank()) }
 
-        // UPI/IMPS/NEFT to or from a person: probably a transfer, but could be anything.
-        if (txn.mode in setOf(PaymentMode.UPI, PaymentMode.IMPS, PaymentMode.NEFT, PaymentMode.RTGS)) {
-            return CategoryGuess(TRANSFERS, confident = false)
+        // Card spends (including RuPay cards on UPI) go to a merchant, never a personal transfer.
+        if (txn.accountKind == AccountKind.CREDIT_CARD) return CategoryGuess(OTHER, confident = false)
+
+        // UPI/IMPS/NEFT to or from a person: a transfer. To an unknown business: ask.
+        // ("Sent Rs.X From HDFC Bank A/C *1234 To NAME" names no mode: still a bank transfer.)
+        if (txn.mode in setOf(PaymentMode.UPI, PaymentMode.IMPS, PaymentMode.NEFT, PaymentMode.RTGS) ||
+            (txn.mode == PaymentMode.OTHER && txn.accountKind == AccountKind.BANK && looksLikePerson(txn.merchant))
+        ) {
+            if (P2M.containsMatchIn(rawText)) return CategoryGuess(OTHER, confident = false)
+            val toPerson = P2A.containsMatchIn(rawText) || looksLikePerson(txn.merchant)
+            return CategoryGuess(TRANSFERS, confident = toPerson)
         }
         return CategoryGuess(OTHER, confident = false)
+    }
+
+    private val P2A = Regex("""\bupi/p2a/""", RegexOption.IGNORE_CASE)
+    private val P2M = Regex("""\bupi/p2m/""", RegexOption.IGNORE_CASE)
+    private val BUSINESS_WORD = Regex(
+        """\b(store|stores|mart|enterprises?|traders?|trading|medicals?|pharma\w*|pvt|private|ltd|limited|llp|services?|hotel|restaurant|bakery|shop|agency|agencies|cent(re|er)|industries|solutions|tech\w*|motors|foods?|hospital|clinic|stall|general|super ?market|payments?|bank|india|co)\b|@|\d""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "RAMESH KUMAR", "Priya S": two to four words of letters, no business words, digits or handles. */
+    private fun looksLikePerson(name: String?): Boolean {
+        val n = name?.trim().orEmpty()
+        if (n.isEmpty() || BUSINESS_WORD.containsMatchIn(n)) return false
+        val words = n.split(Regex("""\s+"""))
+        return words.size in 2..4 && words.all { w -> w.all { it.isLetter() || it == '.' } }
     }
 
     private fun match(rules: List<Pair<String, List<String>>>, haystack: String): String? {

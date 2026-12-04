@@ -37,8 +37,8 @@ interface AccountDao {
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun delete(id: Long)
 
-    /** Auto-created accounts left with no transactions (never Cash or ones the user marked mine/not mine). */
-    @Query("SELECT * FROM accounts WHERE kind != 'CASH' AND ownership = 0 AND id NOT IN (SELECT DISTINCT accountId FROM transactions WHERE accountId IS NOT NULL)")
+    /** Auto-created accounts left with no transactions (never Cash, savings, or ones the user marked mine/not mine or merged into). */
+    @Query("SELECT * FROM accounts WHERE kind != 'CASH' AND ownership = 0 AND isSavings = 0 AND id NOT IN (SELECT accountId FROM account_aliases) AND id NOT IN (SELECT DISTINCT accountId FROM transactions WHERE accountId IS NOT NULL)")
     suspend fun getEmpty(): List<Account>
 
     @Query("SELECT * FROM account_aliases WHERE bank = :bank AND last4 = :last4 AND kind = :kind LIMIT 1")

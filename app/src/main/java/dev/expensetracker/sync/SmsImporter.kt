@@ -30,6 +30,10 @@ class SmsImporter(
         if (settings.smsRepairVersion < REPAIR_VERSION) {
             repo.repairSmsTransactions()
             settings.smsRepairVersion = REPAIR_VERSION
+            // Re-read the whole lookback window: messages an older version skipped (wrongly
+            // treated as duplicates or non-transactions) get another chance. Imports are keyed,
+            // so messages already in the database aren't added twice.
+            settings.lastSmsScan = 0
         }
         val since = settings.lastSmsScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(1))
             ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
@@ -64,7 +68,7 @@ class SmsImporter(
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairSmsTransactions] once after parser fixes. */
-        const val REPAIR_VERSION = 2
+        const val REPAIR_VERSION = 3
 
         // Bank alerts carry a date/ref, so sender + text identifies one message. The receiver and the
         // inbox report slightly different timestamps for the same SMS, so time is left out of the key.
