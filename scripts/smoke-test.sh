@@ -21,7 +21,14 @@ send_sms VK-SBIUPI "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf 
 send_sms AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
 sleep 5
 
-shot() { adb exec-out screencap -p > "smoke/$1.png"; }
+shot() {
+  adb exec-out screencap -p > "smoke/$1.png" || true
+  # Print what is on screen so the log shows each screen's content.
+  echo "----- screen: $1 -----"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^(text|content-desc)=//' | tr '\n' '|' || true
+  echo
+}
 alive() {
   if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep -q "Process: $PKG"; then
     echo "App crashed during: $1"; adb logcat -d | grep -A 40 "FATAL EXCEPTION" | head -80; exit 1
@@ -33,9 +40,9 @@ sleep 6; shot 1-summary; alive "launch"
 
 # Settings screen (top-right gear): tap by content description via uiautomator.
 tap_desc() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   local bounds
-  bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  bounds=$( (adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/') || true)
   if [ -z "$bounds" ]; then echo "Could not find '$1' on screen"; return 1; fi
   read -r x1 y1 x2 y2 <<<"$bounds"
   adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
