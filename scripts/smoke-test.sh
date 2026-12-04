@@ -10,15 +10,31 @@ adb install -r -g "$APK"
 adb logcat -c
 
 # Sample bank SMS delivered through the emulator's modem (arrive like real SMS).
+inbox_count() {
+  adb shell content query --uri content://sms/inbox --projection _id 2>/dev/null | grep -c "^Row" || true
+}
 send_sms() {
   # Alphanumeric senders like real bank headers; fall back to a short code if the emulator refuses.
-  adb emu sms send "$1" "$2" | grep -q OK || adb emu sms send 57575 "$2" || true
-  sleep 1
+  # The modem sometimes drops a message (seen with the first one after boot), so confirm it
+  # reached the inbox and resend if not.
+  local before attempt
+  before=$(inbox_count)
+  for attempt in 1 2 3; do
+    adb emu sms send "$1" "$2" | grep -q OK || adb emu sms send 57575 "$2" || true
+    for _ in 1 2 3 4 5; do
+      sleep 1
+      if [ "$(inbox_count)" -gt "$before" ]; then return 0; fi
+    done
+    echo "SMS from $1 not in the inbox yet (attempt $attempt), resending"
+  done
+  echo "SMS from $1 never reached the inbox"
 }
 send_sms VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678 Not You? Call 18002586161"
 send_sms AD-HDFCBK "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
 send_sms VK-SBIUPI "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
 send_sms AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+echo "--- SMS inbox ---"
+adb shell content query --uri content://sms/inbox --projection address:body 2>/dev/null || true
 sleep 5
 
 # Dump the UI tree fresh; a failed dump must not leave the previous screen's file behind.
