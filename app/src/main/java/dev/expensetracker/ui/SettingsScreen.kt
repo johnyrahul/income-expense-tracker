@@ -121,6 +121,7 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             val groups = listOf(
                 "Bank accounts" to accounts.filter { it.kind == AccountKinds.BANK },
                 "Credit cards" to accounts.filter { it.kind == AccountKinds.CREDIT_CARD },
+                "FASTag and wallets" to accounts.filter { it.kind == AccountKinds.WALLET },
                 "Cash" to accounts.filter { it.kind == AccountKinds.CASH },
             )
             groups.filter { it.second.isNotEmpty() }.forEach { (title, list) ->

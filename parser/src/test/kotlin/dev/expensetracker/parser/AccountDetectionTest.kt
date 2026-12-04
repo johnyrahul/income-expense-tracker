@@ -11,17 +11,29 @@ class AccountDetectionTest {
     private fun parse(text: String, sender: String? = null) =
         requireNotNull(TransactionParser.parse(text, sender)) { "Expected a transaction from: $text" }
 
-    @Test fun mutualFundSipIsInvestmentWithoutAccount() {
-        val t = parse(
-            "Dear Investor, Your SIP Purchase in Folio XXXX9231/82 under HDFC Small Cap Fund - Regular Growth for Rs. 4,999.75 has been processed at NAV of 120.45 on 02-12-2026.",
-            "AD-HDFCMF-S",
+    @Test fun fundHouseSipConfirmationIsIgnored() {
+        // The bank's own debit alert already records the SIP.
+        assertNull(
+            TransactionParser.parse(
+                "Dear Investor, Your SIP Purchase in Folio XXXX9231/82 under HDFC Small Cap Fund - Regular Growth for Rs. 4,999.75 has been processed at NAV of 120.45 on 02-12-2026.",
+                "AD-HDFCMF-S",
+            ),
         )
-        assertEquals(499975L, t.amountPaise)
+    }
+
+    @Test fun fastagTollIsWalletSpend() {
+        val t = parse("Toll of Rs.65.00 deducted from your IDFC FIRST Bank FASTag for vehicle KA01AB1234 at ATTIBELE plaza on 01-12-2026. Bal Rs.435.00", "AX-IDFCFB-S")
+        assertEquals(AccountKind.WALLET, t.accountKind)
         assertEquals(TxnType.DEBIT, t.type)
-        assertTrue(t.isInvestment)
-        assertNull(t.bank)
-        assertNull(t.accountLast4)
-        assertEquals("Investments", Categorizer.categorize(t, "").category)
+        assertEquals("Transport", Categorizer.categorize(t, "Toll of Rs.65.00 deducted from your IDFC FIRST Bank FASTag").category)
+    }
+
+    @Test fun fastagRechargeIsSelfTransfer() {
+        val text = "Your IDFC FIRST Bank FASTag has been recharged with Rs.500.00 on 01-12-2026. Bal Rs.935.00"
+        val t = parse(text, "AX-IDFCFB-S")
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals(Categorizer.SELF_TRANSFER, Categorizer.categorize(t, text).category)
     }
 
     @Test fun neftMoneyTransferToPayeeIsDebit() {
@@ -196,6 +208,90 @@ class AccountDetectionTest {
             TransactionParser.parse(
                 "Your txn of ₹2,618.00 at SHOP on your Scapia Federal RuPay credit card earned you 5% rewards! Not you? Call 18001234567. - Federal Bank",
                 "TX-FEDSCP-S",
+            ),
+        )
+    }
+
+    @Test fun axisNachSipIsInvestment() {
+        val text = "Debit INR 5000.00 A/c no. XX1648 05-11-26 08:12:44 NACH-DR- ICICIPRUDENTIALMF NACH Not you? SMS BLOCKALL 1648 to 919951860002 - Axis Bank"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("1648", t.accountLast4)
+        assertEquals("Axis", t.bank)
+        val c = Categorizer.categorize(t, text)
+        assertEquals("Investments", c.category)
+        assertTrue(c.confident)
+    }
+
+    @Test fun otherNachDebitGoesToReview() {
+        val text = "Debit INR 12000.00 A/c no. XX1648 05-11-26 08:12:44 NACH-DR- BAJAJ FINANCE LTD - Axis Bank"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(false, Categorizer.categorize(t, text).confident)
+    }
+
+    @Test fun axisAchDebitToBseIsInvestment() {
+        val text = "Debit INR 5000.00\nAxis Bank A/c XX1648\n04-12-26 07:23:46\nACH-DR-BD-BSE Limited-TXVN\nWhatsApp BAL to 9225792257\nNot You? SMS BLOCKALL CustID to 919951860002"
+        val t = parse(text, "AX-AXISBK-S")
+        assertEquals(500000L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("1648", t.accountLast4)
+        assertEquals("Axis", t.bank)
+        assertEquals("BD-BSE Limited", t.merchant)
+        assertEquals("Investments", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun axisNachProcessedNoteIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "NACH debit towards BD-BSE Limited for INR 10,000.00 with UMRN UTIB7012345678901234 has been successfully processed in A/c no. XX1648 today - Axis Bank",
+                "AX-AXISBK-S",
+            ),
+        )
+    }
+
+    @Test fun mandateSetupAndDishonourAreIgnored() {
+        assertNull(TransactionParser.parse("UPI mandate set up for Google for INR 89.00 on your A/c XX1648. - Axis Bank", "AX-AXISBK-S"))
+        assertNull(TransactionParser.parse("Your NACH premium of Rs.13367.00 for policy 123456789 is dishonoured by your Bank. -LIC", "JD-LICIND-S"))
+    }
+
+    @Test fun upiToCredIsCardBill() {
+        val text = "Sent Rs.25,000.00 From HDFC Bank A/C *8532 To CRED Club On 01/12/26 Ref 433812345678 Not You? Call 18002586161"
+        val t = parse(text, "AD-HDFCBK")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(Categorizer.CARD_BILL, Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun credAppSmsIsIgnored() {
+        assertNull(TransactionParser.parse("payment of Rs.25,000 towards your HDFC Bank credit card ending 1537 is successful. - CRED", "VM-CREDIN-S"))
+    }
+
+    @Test fun creditedIsNotCred() {
+        val text = "Rs.500 credited to your A/c XX8532 by UPI from SURESH. -HDFC Bank"
+        val t = parse(text, "AD-HDFCBK")
+        assertEquals(TxnType.CREDIT, t.type)
+    }
+
+    @Test fun cardBillPaymentsAreNotSpendOrIncome() {
+        val cases = listOf(
+            "INR 34200.00 debited\nA/c no. XX1648\n04-12-26, 08:26:12\nUPI/P2M/433812345678/CRED Club\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank" to "AD-AXISBK-S",
+            "Sent Rs.15148.06 From HDFC Bank A/C *5000 To CRED Club On 17/11/26 Ref 433812345678 Not You? Call 18002586161" to "BP-HDFCBN-S",
+            "Sent Rs.15088.42 From HDFC Bank A/C *5000 To Scapia On 25/11/26 Ref 433812345678 Not You? Call 18002586161" to "JX-HDFCBK-S",
+            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 34200.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 1537 ON 4-12-2026.YOUR AVAILABLE LIMIT IS RS. 60980.42" to "AD-HDFCBK-S",
+            "Payment of INR 15148.06 has been received towards your Axis Bank Credit Card XX1378 on 17-11-26 - Axis Bank" to "JD-AXISBK-S",
+            "Yay! We've received your payment of ₹15,088.42 towards your Scapia Federal credit card. -Federal Bank" to "VM-FEDSCP-S",
+        )
+        for ((text, sender) in cases) {
+            val t = parse(text, sender)
+            val c = Categorizer.categorize(t, text)
+            assertTrue("$text -> ${c.category}", c.category in Categorizer.NON_SPEND_CATEGORIES)
+        }
+    }
+
+    @Test fun cardStatementIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "YES BANK Credit Card XX1662 NOV-26 statement: Total due INR 74790.31 Min due INR 3512.22 Due by 10-DEC-2026",
+                "VM-YESBNK-S",
             ),
         )
     }

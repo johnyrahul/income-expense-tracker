@@ -10,6 +10,8 @@ object AccountKinds {
     const val BANK = "BANK"
     const val CREDIT_CARD = "CREDIT_CARD"
     const val CASH = "CASH"
+    /** Prepaid FASTag or wallet. */
+    const val WALLET = "WALLET"
 }
 
 object Sources {

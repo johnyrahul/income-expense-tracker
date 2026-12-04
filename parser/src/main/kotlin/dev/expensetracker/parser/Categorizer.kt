@@ -53,6 +53,34 @@ object Categorizer {
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
         if (txn.isCardBillPayment) return CategoryGuess(CARD_BILL, confident = true)
         if (txn.isInvestment) return CategoryGuess("Investments", confident = true)
+        // Paying a card bill through CRED/BBPS from a bank account: a transfer to your own card.
+        if (txn.type == TxnType.DEBIT && CARD_BILL_PAYEE.containsMatchIn(" ${txn.merchant.orEmpty()} $rawText ")) {
+            return CategoryGuess(CARD_BILL, confident = true)
+        }
+        // Topping up a FASTag/wallet moves your own money; the tolls paid from it are the spend.
+        val lower = rawText.lowercase()
+        if (txn.accountKind == AccountKind.WALLET && txn.type == TxnType.CREDIT) return CategoryGuess(SELF_TRANSFER, confident = true)
+        if (txn.type == TxnType.DEBIT && "fastag" in lower && "recharge" in lower) return CategoryGuess(SELF_TRANSFER, confident = true)
+        // Auto-debits (NACH/ACH mandates): SIPs to a fund house are investments; other standing
+        // instructions (EMIs, insurance, ...) are categorized as usual but always go to review.
+        if (txn.type == TxnType.DEBIT && NACH.containsMatchIn(rawText)) {
+            if (FUND_PAYEE.containsMatchIn(rawText)) return CategoryGuess("Investments", confident = true)
+            return categorizeByRules(txn, rawText).copy(confident = false)
+        }
+        return categorizeByRules(txn, rawText)
+    }
+
+    private val CARD_BILL_PAYEE = Regex(
+        """\bcred(\s*club)?\b|\bcredclub\b|@cred\b|\bcred\.\w+@|\bbbps\b.{0,40}\bcard\b|\bto\s+(scapia|onecard|one card|uni cards?)\b|\bto\s+\w+(\s+bank)?\s+credit\s*card\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NACH = Regex("""\b(e-?nach|nach|ach\s*d|ach\s*-?\s*dr?|ecs|auto[- ]?debit|standing instruction|si\s+debit|mandate)\b""", RegexOption.IGNORE_CASE)
+    private val FUND_PAYEE = Regex(
+        """\b(\w*mf|mutual\s*fund|\w*amc|asset management|sip|iccl|indian clearing|bse(?:\s+limited)?|bse\s*(star)?\s*mf|bsestarmf|nse\s*clearing|cams|kfin\w*|groww|zerodha|kuvera|paytm money|nps|pension)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun categorizeByRules(txn: ParsedTransaction, rawText: String): CategoryGuess {
 
         val merchant = " ${txn.merchant.orEmpty()} ".lowercase()
         val text = " $rawText ".lowercase()

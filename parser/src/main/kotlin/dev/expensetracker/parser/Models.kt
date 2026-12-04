@@ -4,7 +4,7 @@ enum class TxnType { DEBIT, CREDIT }
 
 enum class PaymentMode { UPI, CARD, ATM, NEFT, IMPS, RTGS, NET_BANKING, CHEQUE, OTHER }
 
-enum class AccountKind { BANK, CREDIT_CARD }
+enum class AccountKind { BANK, CREDIT_CARD, WALLET }
 
 /**
  * A transaction extracted from a bank SMS or email.
