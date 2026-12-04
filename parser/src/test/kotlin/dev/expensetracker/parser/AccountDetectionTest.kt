@@ -270,4 +270,29 @@ class AccountDetectionTest {
         val t = parse(text, "AD-HDFCBK")
         assertEquals(TxnType.CREDIT, t.type)
     }
+
+    @Test fun cardBillPaymentsAreNotSpendOrIncome() {
+        val cases = listOf(
+            "INR 34200.00 debited\nA/c no. XX1648\n04-12-26, 08:26:12\nUPI/P2M/433812345678/CRED Club\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank" to "AD-AXISBK-S",
+            "Sent Rs.15148.06 From HDFC Bank A/C *5000 To CRED Club On 17/11/26 Ref 433812345678 Not You? Call 18002586161" to "BP-HDFCBN-S",
+            "Sent Rs.15088.42 From HDFC Bank A/C *5000 To Scapia On 25/11/26 Ref 433812345678 Not You? Call 18002586161" to "JX-HDFCBK-S",
+            "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 34200.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 1537 ON 4-12-2026.YOUR AVAILABLE LIMIT IS RS. 60980.42" to "AD-HDFCBK-S",
+            "Payment of INR 15148.06 has been received towards your Axis Bank Credit Card XX1378 on 17-11-26 - Axis Bank" to "JD-AXISBK-S",
+            "Yay! We've received your payment of ₹15,088.42 towards your Scapia Federal credit card. -Federal Bank" to "VM-FEDSCP-S",
+        )
+        for ((text, sender) in cases) {
+            val t = parse(text, sender)
+            val c = Categorizer.categorize(t, text)
+            assertTrue("$text -> ${c.category}", c.category in Categorizer.NON_SPEND_CATEGORIES)
+        }
+    }
+
+    @Test fun cardStatementIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "YES BANK Credit Card XX1662 NOV-26 statement: Total due INR 74790.31 Min due INR 3512.22 Due by 10-DEC-2026",
+                "VM-YESBNK-S",
+            ),
+        )
+    }
 }

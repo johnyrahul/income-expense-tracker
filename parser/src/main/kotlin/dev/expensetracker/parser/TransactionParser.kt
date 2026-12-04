@@ -14,7 +14,7 @@ object TransactionParser {
         Regex("""one[ -]time password""", RegexOption.IGNORE_CASE),
         Regex("""verification code""", RegexOption.IGNORE_CASE),
         Regex("""\bwill be (debited|credited|deducted)""", RegexOption.IGNORE_CASE),
-        Regex("""\bis due\b|\bdue (date|on)\b|minimum amount due|total amount due""", RegexOption.IGNORE_CASE),
+        Regex("""\bis due\b|\bdue (date|on|by)\b|minimum amount due|total amount due|\b(total|min(imum)?)\s+due\b""", RegexOption.IGNORE_CASE),
         Regex("""\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b""", RegexOption.IGNORE_CASE),
         Regex("""\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)""", RegexOption.IGNORE_CASE),
         Regex("""\b(declined|failed|unsuccessful|dishonou?red|bounced|reversed? request)\b""", RegexOption.IGNORE_CASE),
