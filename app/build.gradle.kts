@@ -27,6 +27,18 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Release (upload) key for Play Store builds. It is never committed: CI writes the
+        // keystore from GitHub Secrets and passes these values as environment variables.
+        // See "Release builds" in the README.
+        val releaseStore = System.getenv("RELEASE_KEYSTORE_PATH")
+        if (!releaseStore.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -35,7 +47,9 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key (local builds, forks) fall back to the debug key so
+            // `assembleRelease` still works. Such builds must not be uploaded to Play.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
