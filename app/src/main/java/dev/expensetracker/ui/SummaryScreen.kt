@@ -61,6 +61,7 @@ fun SummaryScreen(
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
+    val gmail by vm.gmail.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -93,6 +94,9 @@ fun SummaryScreen(
                 )
             }
             item { Totals(summary) }
+            if (gmail.needsSignIn && gmail.email.isNotBlank()) {
+                item { SignInBanner(onSettings) }
+            }
             if (reviewCount > 0) {
                 item { ReviewBanner(reviewCount, onReview) }
             }
@@ -196,6 +200,27 @@ private fun ReviewBanner(count: Int, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SignInBanner(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "Gmail sign-in expired",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                "New bank emails aren't being read. Tap to sign in again in Settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
         }
     }
 }

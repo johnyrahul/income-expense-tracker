@@ -1,6 +1,8 @@
 package dev.expensetracker.ui
 
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +13,8 @@ import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvCodec
 import dev.expensetracker.reminder.CashReminder
+import dev.expensetracker.sync.GmailImporter
+import dev.expensetracker.sync.GoogleAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,31 +109,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun hasSmsPermission() = app.smsImporter.hasPermission()
 
-    fun saveGmail(address: String, appPassword: String, onResult: (Boolean) -> Unit) = runBusy {
-        val cleanPassword = appPassword.replace(" ", "")
-        val error = withContext(Dispatchers.IO) { app.gmailImporter.testLogin(address.trim(), cleanPassword) }
-        if (error != null) {
-            _message.value = error
-            onResult(false)
-        } else {
-            settings.gmailAddress = address.trim()
-            settings.gmailAppPassword = cleanPassword
-            _message.value = "Gmail connected. Fetching alerts…"
-            onResult(true)
-            syncGmailInternal()
+    data class GmailUi(val email: String, val needsSignIn: Boolean, val status: String)
+
+    private fun gmailSnapshot() = GmailUi(settings.gmailAddress, settings.gmailNeedsSignIn, settings.lastEmailStatus)
+    private val _gmail = MutableStateFlow(gmailSnapshot())
+    val gmail: StateFlow<GmailUi> = _gmail.asStateFlow()
+    fun refreshGmailState() { _gmail.value = gmailSnapshot() }
+
+    /** Set when Google needs to show its sign-in/consent screen; the UI launches it. */
+    private val _signInIntent = MutableStateFlow<PendingIntent?>(null)
+    val signInIntent: StateFlow<PendingIntent?> = _signInIntent.asStateFlow()
+    fun signInLaunched() { _signInIntent.value = null }
+
+    fun startGmailSignIn() = runBusy {
+        when (val r = app.googleAuth.authorize()) {
+            is GoogleAuth.Result.Token -> finishSignIn(r.accessToken)
+            is GoogleAuth.Result.NeedsUser -> _signInIntent.value = r.pendingIntent
+            is GoogleAuth.Result.Failed -> _message.value = r.message
         }
+    }
+
+    fun onSignInResult(data: Intent?) = runBusy {
+        when (val r = app.googleAuth.resultFromIntent(data)) {
+            is GoogleAuth.Result.Token -> finishSignIn(r.accessToken)
+            is GoogleAuth.Result.NeedsUser -> _message.value = "Sign-in wasn't completed."
+            is GoogleAuth.Result.Failed -> _message.value = r.message
+        }
+    }
+
+    private suspend fun finishSignIn(token: String) {
+        val email = try {
+            app.gmailImporter.profileEmail(token)
+        } catch (e: GmailImporter.GmailApiException) {
+            _message.value = app.gmailImporter.explain(e)
+            return
+        }
+        settings.gmailAddress = email
+        settings.gmailNeedsSignIn = false
+        refreshGmailState()
+        _message.value = "Connected $email. Fetching alerts…"
+        syncGmailInternal()
     }
 
     fun disconnectGmail() {
         settings.gmailAddress = ""
-        settings.gmailAppPassword = ""
-        _message.value = "Gmail disconnected"
+        settings.gmailNeedsSignIn = false
+        settings.lastEmailStatus = ""
+        settings.lastEmailScan = 0
+        refreshGmailState()
+        _message.value = "Gmail disconnected. To fully revoke access, remove the app at myaccount.google.com/permissions."
     }
 
     fun syncGmail() = runBusy { syncGmailInternal() }
 
     private suspend fun syncGmailInternal() {
-        val r = withContext(Dispatchers.IO) { app.gmailImporter.sync() }
+        val r = app.gmailImporter.sync()
+        refreshGmailState()
         _message.value = r.error ?: "Checked ${r.scanned} emails, added ${r.added} transactions"
     }
 

@@ -3,19 +3,15 @@ package dev.expensetracker.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
-/** Small key-value settings. The Gmail app password is kept in Keystore-backed encrypted storage. */
+/** Small key-value settings. No passwords or tokens are stored: Google Play services holds the sign-in. */
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val secure: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        "secure_settings",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+
+    init {
+        // Remove the app-password login from earlier builds.
+        context.deleteSharedPreferences("secure_settings")
+    }
 
     var lastSmsScan: Long
         get() = prefs.getLong("last_sms_scan", 0)
@@ -29,15 +25,17 @@ class Settings(context: Context) {
         get() = prefs.getString("last_email_status", "").orEmpty()
         set(v) = prefs.edit { putString("last_email_status", v) }
 
+    /** Set once the user has signed in with Google and granted Gmail read access. */
     var gmailAddress: String
         get() = prefs.getString("gmail_address", "").orEmpty()
         set(v) = prefs.edit { putString("gmail_address", v) }
 
-    var gmailAppPassword: String
-        get() = secure.getString("gmail_app_password", "").orEmpty()
-        set(v) = secure.edit { putString("gmail_app_password", v) }
+    val gmailConnected: Boolean get() = gmailAddress.isNotBlank()
 
-    val gmailConfigured: Boolean get() = gmailAddress.isNotBlank() && gmailAppPassword.isNotBlank()
+    /** True when Google needs the user to sign in again (e.g. the weekly expiry in Testing mode). */
+    var gmailNeedsSignIn: Boolean
+        get() = prefs.getBoolean("gmail_needs_sign_in", false)
+        set(v) = prefs.edit { putBoolean("gmail_needs_sign_in", v) }
 
     var reminderEnabled: Boolean
         get() = prefs.getBoolean("reminder_enabled", true)

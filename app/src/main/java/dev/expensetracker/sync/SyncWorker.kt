@@ -18,9 +18,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val app = applicationContext as ExpenseTrackerApp
         app.smsImporter.scanInbox()
-        if (app.settings.gmailConfigured) {
+        if (app.settings.gmailConnected) {
             val r = app.gmailImporter.sync()
-            if (r.error != null && runAttemptCount < 2) return Result.retry()
+            // A sign-in prompt can't be shown from the background; the app shows a banner instead.
+            if (r.error != null && !r.needsSignIn && runAttemptCount < 2) return Result.retry()
         }
         return Result.success()
     }
