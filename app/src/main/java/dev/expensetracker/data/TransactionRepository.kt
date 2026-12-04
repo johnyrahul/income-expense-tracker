@@ -26,14 +26,14 @@ class TransactionRepository(private val db: AppDatabase) {
     fun month(month: YearMonth) = txns.observeBetween(month.startMillis(), month.plusMonths(1).startMillis())
     fun observe(id: Long) = txns.observe(id)
 
-    suspend fun messageAlreadyImported(sourceKey: String) = txns.existsSourceKey(sourceKey)
+    suspend fun messageAlreadyImported(sourceKey: String) = txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey)
 
     /**
      * Parses a bank SMS/email and stores it. Returns true when a new transaction was added.
      * Skips non-transactions, messages seen before, and the same payment reported by both SMS and email.
      */
     suspend fun ingestMessage(text: String, sender: String?, timestamp: Long, source: String, sourceKey: String): Boolean {
-        if (txns.existsSourceKey(sourceKey)) return false
+        if (messageAlreadyImported(sourceKey)) return false
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -71,10 +71,21 @@ class TransactionRepository(private val db: AppDatabase) {
      * (UPI/IMPS/NEFT/RTGS) within 2 hours, so unrelated same-amount payments aren't paired.
      */
     private suspend fun linkSelfTransfer(t: Txn) {
+        if (t.userSet) return
+        if (linkCardPayment(t)) return
         if (t.accountId == null || t.category in Categorizer.NON_SPEND_CATEGORIES) return
-        val savingsIds = accounts.getAll().filter { it.isSavings }.map { it.id }.toSet()
+        val all = accounts.getAll()
+        val savingsIds = all.filter { it.isSavings }.map { it.id }.toSet()
+        val notMine = all.filter { it.ownership == Ownership.NOT_MINE }.map { it.id }.toSet()
+        if (t.accountId in notMine) return
+        // Card spends are expenses; only a card's payment-received credit pairs (as a bill payment).
+        val cardIds = all.filter { it.kind == AccountKinds.CREDIT_CARD }.map { it.id }.toSet()
+        if (t.accountId in cardIds) return
         val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
-            .filter { it.accountId != null && it.accountId != t.accountId && it.category !in Categorizer.NON_SPEND_CATEGORIES }
+            .filter {
+                !it.userSet && it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine && it.accountId !in cardIds &&
+                    it.category !in Categorizer.NON_SPEND_CATEGORIES
+            }
         val match = near.filter { other ->
             val credit = if (t.isIncome) t else other
             val gap = kotlin.math.abs(other.timestamp - t.timestamp)
@@ -88,6 +99,40 @@ class TransactionRepository(private val db: AppDatabase) {
         if (match == null && !isSavingsDeposit) return
         txns.update(t.copy(category = Categorizer.SELF_TRANSFER, needsReview = false))
         match?.let { txns.update(it.copy(category = Categorizer.SELF_TRANSFER, needsReview = false)) }
+    }
+
+    /**
+     * Paying your own credit card from your bank account is a card bill payment, not a self
+     * transfer: the card's "payment received" credit and the bank debit of the same amount
+     * (within 3 days, since cards post payments late) are both marked Credit Card Bill.
+     * Returns true when [t] was handled as one side of a card payment.
+     */
+    private suspend fun linkCardPayment(t: Txn): Boolean {
+        val accountId = t.accountId ?: return false
+        val all = accounts.getAll().associateBy { it.id }
+        val own = all[accountId] ?: return false
+        if (own.ownership == Ownership.NOT_MINE) return false
+        val isCardCredit = t.isIncome && own.kind == AccountKinds.CREDIT_CARD
+        val isBankDebit = !t.isIncome && own.kind == AccountKinds.BANK
+        if (!isCardCredit && !isBankDebit) return false
+        // The card side must be a recognised card payment (not a refund or cashback on the card).
+        if (isCardCredit && t.category != Categorizer.CARD_BILL) return false
+        val match = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
+            .filter { other ->
+                if (other.userSet) return@filter false
+                val acc = other.accountId?.let { all[it] } ?: return@filter false
+                acc.ownership != Ownership.NOT_MINE &&
+                    if (isCardCredit) acc.kind == AccountKinds.BANK
+                    else acc.kind == AccountKinds.CREDIT_CARD && other.category == Categorizer.CARD_BILL
+            }
+            .minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) }
+            ?: return t.category == Categorizer.CARD_BILL
+        for (x in listOf(t, match)) {
+            if (x.category != Categorizer.CARD_BILL || x.needsReview) {
+                txns.update(x.copy(category = Categorizer.CARD_BILL, needsReview = false))
+            }
+        }
+        return true
     }
 
     suspend fun setSavings(account: Account, savings: Boolean) = db.withTransaction {
@@ -192,7 +237,12 @@ class TransactionRepository(private val db: AppDatabase) {
             // Re-guess categories the user hasn't confirmed, and apply new transfer/investment rules.
             val (category, confident) = categorize(p, t.rawText)
             val ruleCategory = confident && category in RECHECKED_CATEGORIES
-            if ((t.needsReview || ruleCategory) && t.category != Categorizer.SELF_TRANSFER) {
+            // Card spends that an older version paired as transfers are re-guessed too.
+            val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&
+                t.category in setOf(Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS)
+            // Payments to people that an older version filed as Transfers without asking.
+            val unaskedTransfer = t.category == Categorizer.TRANSFERS && !confident
+            if (!t.userSet && (t.needsReview || ruleCategory || cardSpendAsTransfer || unaskedTransfer) && (t.category != Categorizer.SELF_TRANSFER || cardSpendAsTransfer)) {
                 updated = updated.copy(category = category, needsReview = !confident)
             }
             if (updated != t) { txns.update(updated); changed++ }
@@ -249,6 +299,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 category = category, needsReview = false, accountId = accountId ?: cashAccount().id,
                 mode = if (accountId == null) "CASH" else "OTHER", source = Sources.MANUAL,
                 sourceKey = "manual:${System.currentTimeMillis()}:${(0..Int.MAX_VALUE).random()}", note = note,
+                userSet = true,
             ),
         )
     }
@@ -259,18 +310,23 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     suspend fun setCategory(id: Long, category: String, rememberForMerchant: Boolean) = db.withTransaction {
         val t = txns.get(id) ?: return@withTransaction
-        txns.update(t.copy(category = category, needsReview = false))
+        txns.update(t.copy(category = category, needsReview = false, userSet = true))
         val key = Categorizer.merchantKey(t.merchant)
         if (rememberForMerchant && key != null) {
             rules.upsert(MerchantRule(key, category))
             txns.getNeedsReview()
                 .filter { Categorizer.merchantKey(it.merchant) == key && it.isIncome == t.isIncome }
-                .forEach { txns.update(it.copy(category = category, needsReview = false)) }
+                .forEach { txns.update(it.copy(category = category, needsReview = false, userSet = true)) }
         }
     }
 
     suspend fun update(txn: Txn) = txns.update(txn)
-    suspend fun delete(id: Long) = txns.delete(id)
+    /** Deletes a transaction; one that came from a message stays deleted through re-scans. */
+    suspend fun delete(id: Long) = db.withTransaction {
+        val t = txns.get(id) ?: return@withTransaction
+        if (t.source == Sources.SMS || t.source == Sources.EMAIL) txns.addDeletedSource(DeletedSource(t.sourceKey))
+        txns.delete(id)
+    }
 
     // ---- CSV ----
 
@@ -300,7 +356,7 @@ class TransactionRepository(private val db: AppDatabase) {
         var added = 0
         for (r in records) {
             val key = r.sourceKey.ifBlank { "import:${r.dateTime}:${r.type}:${r.amountPaise}:${r.merchant}:${r.note}" }
-            if (txns.existsSourceKey(key)) continue
+            if (messageAlreadyImported(key)) continue
             val account = if (r.accountKind.isBlank() && r.accountName.isBlank()) {
                 null
             } else {
@@ -321,6 +377,7 @@ class TransactionRepository(private val db: AppDatabase) {
                     reference = r.reference,
                     note = r.note,
                     rawText = r.rawText,
+                    userSet = !r.needsReview,
                 ),
             )
             if (id > 0) added++

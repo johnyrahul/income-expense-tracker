@@ -81,7 +81,16 @@ data class Txn(
     val reference: String = "",
     val note: String = "",
     val rawText: String = "",
+    /**
+     * The user chose this category (review, details, a payee rule, a manual entry or a backup).
+     * Updates, repairs and re-scans never change it.
+     */
+    @ColumnInfo(defaultValue = "0") val userSet: Boolean = false,
 )
+
+/** Messages whose transaction the user deleted, so re-scans never bring them back. */
+@Entity(tableName = "deleted_sources")
+data class DeletedSource(@PrimaryKey val sourceKey: String)
 
 /**
  * Remembers that an account key (bank + last digits + kind) was merged into another account,

@@ -340,13 +340,11 @@ class AccountDetectionTest {
         assertTrue(Categorizer.categorize(t, text).category != Categorizer.TRANSFERS)
     }
 
-    @Test fun upiToPersonIsConfidentTransfer() {
-        val text = "INR 3000.00 debited\nA/c no. XX1648\n03-12-26, 12:43:39\nUPI/P2A/433812345678/RAMESH KUMAR\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank"
-        val c = Categorizer.categorize(parse(text, "AD-AXISBK-S"), text)
-        assertEquals(Categorizer.TRANSFERS, c.category)
-        assertTrue(c.confident)
-        val hdfc = "Sent Rs.4000.00 From HDFC Bank A/C *8532 To RAMESH KUMAR On 20/08/26 Ref 433812345678 Not You? Call 18002586161"
-        assertTrue(Categorizer.categorize(parse(hdfc, "AD-HDFCBK"), hdfc).confident)
+    @Test fun upiToPersonGoesToReviewWithFullName() {
+        val text = "INR 2251.00 debited\nA/c no. XX1648\n02-12-26, 17:25:39\nUPI/P2A/328916213366/NISHA.V.K\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank"
+        val t = parse(text, "AD-AXISBK-S")
+        assertEquals("NISHA.V.K", t.merchant)
+        assertTrue(!Categorizer.categorize(t, text).confident)
     }
 
     @Test fun axisAchDebitsSecondsApartAllParse() {
@@ -355,5 +353,12 @@ class AccountDetectionTest {
             val t = parse(text, "AX-AXISBK-S")
             assertEquals("Investments", Categorizer.categorize(t, text).category)
         }
+    }
+
+    @Test fun creditCardUpiSpendIsNeverATransfer() {
+        val text = "INR 500.00 spent on YES BANK Card X1662 @UPI_RAMESH KUMAR 27-07-2026 05:23:50 pm. Avl Lmt INR 50,000.00"
+        val c = Categorizer.categorize(parse(text, "VM-YESBNK-S"), text)
+        assertTrue(c.category != Categorizer.TRANSFERS && c.category != Categorizer.SELF_TRANSFER)
+        assertTrue(!c.confident)
     }
 }

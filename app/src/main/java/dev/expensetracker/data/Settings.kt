@@ -17,6 +17,22 @@ class Settings(context: Context) {
         get() = prefs.getLong("last_sms_scan", 0)
         set(v) = prefs.edit { putLong("last_sms_scan", v) }
 
+    /** SMS messages read from the inbox so far (the whole lookback window plus newer ones). */
+    var smsScannedCount: Int
+        get() = prefs.getInt("sms_scanned_count", 0)
+        set(v) = prefs.edit { putInt("sms_scanned_count", v) }
+
+    /** Categories the user added from the review queue, one list per direction. */
+    fun customCategories(isIncome: Boolean): List<String> =
+        prefs.getString(if (isIncome) "custom_income_categories" else "custom_expense_categories", "").orEmpty()
+            .split('\n').filter { it.isNotBlank() }
+
+    fun addCustomCategory(isIncome: Boolean, name: String) {
+        val list = customCategories(isIncome)
+        if (list.any { it.equals(name, ignoreCase = true) }) return
+        prefs.edit { putString(if (isIncome) "custom_income_categories" else "custom_expense_categories", (list + name).joinToString("\n")) }
+    }
+
     var lastEmailScan: Long
         get() = prefs.getLong("last_email_scan", 0)
         set(v) = prefs.edit { putLong("last_email_scan", v) }

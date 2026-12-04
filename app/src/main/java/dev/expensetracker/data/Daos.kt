@@ -92,6 +92,12 @@ interface TxnDao {
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE sourceKey = :key)")
     suspend fun existsSourceKey(key: String): Boolean
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addDeletedSource(source: DeletedSource)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM deleted_sources WHERE sourceKey = :key)")
+    suspend fun wasDeleted(key: String): Boolean
+
     /** Possible duplicates: same amount and direction close in time. */
     @Query(
         """SELECT * FROM transactions WHERE amountPaise = :amount AND isIncome = :isIncome

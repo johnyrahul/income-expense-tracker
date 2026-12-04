@@ -125,8 +125,17 @@ fun accountKindLabel(kind: String) = when (kind) {
     else -> "Bank account"
 }
 
+/** The user's own categories (added from the review queue), loaded by [MainViewModel]. */
+object CustomCategories {
+    val expense = androidx.compose.runtime.mutableStateListOf<String>()
+    val income = androidx.compose.runtime.mutableStateListOf<String>()
+}
+
 fun categoriesFor(isIncome: Boolean, current: String? = null): List<String> {
-    val base = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
+    val preset = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
+    val custom = (if (isIncome) CustomCategories.income else CustomCategories.expense).filter { it !in preset }
+    // The user's own categories go just before "Other".
+    val base = preset.filter { it != Categorizer.OTHER } + custom + Categorizer.OTHER
     return if (current != null && current !in base) base + current else base
 }
 
@@ -146,5 +155,55 @@ fun MessageBox(text: String, sender: String?, receivedAt: Long?, modifier: Modif
             }
             Text(text.trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/**
+ * Category choice. For money leaving or entering a bank account, first asks what it was:
+ * spending (or income), a transfer between your own accounts, or a credit card bill payment;
+ * only spending/income then needs a category.
+ */
+@Composable
+fun CategoryChooser(isIncome: Boolean, accountKind: String?, category: String, label: String = "Category", onChange: (String) -> Unit) {
+    val askKind = accountKind == AccountKinds.BANK
+    if (!askKind) {
+        Picker(label = label, selected = category, options = categoriesFor(isIncome, category), display = { it }, onSelect = onChange)
+        return
+    }
+    val nonSpend = setOf(Categorizer.SELF_TRANSFER, Categorizer.CARD_BILL)
+    // Remember the last spending category so switching kinds back and forth doesn't lose it.
+    var lastSpend by remember { mutableStateOf(if (category in nonSpend) Categorizer.OTHER else category) }
+    if (category !in nonSpend) lastSpend = category
+    val kinds = buildList {
+        add((if (isIncome) "Income" else "Expense") to lastSpend)
+        add("Self transfer" to Categorizer.SELF_TRANSFER)
+        if (!isIncome) add("Card bill" to Categorizer.CARD_BILL)
+    }
+    Text("What was it?", style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        kinds.forEach { (name, value) ->
+            val selected = if (value in nonSpend) category == value else category !in nonSpend
+            androidx.compose.material3.FilterChip(
+                selected = selected,
+                onClick = { if (!selected) onChange(value) },
+                label = { Text(name) },
+            )
+        }
+    }
+    if (category !in nonSpend) {
+        Picker(
+            label = label,
+            selected = category,
+            options = categoriesFor(isIncome, category).filter { it !in nonSpend },
+            display = { it },
+            onSelect = onChange,
+        )
+    } else {
+        Text(
+            if (category == Categorizer.CARD_BILL) "Paying your own credit card. Not counted as spending."
+            else "Between your own accounts. Not counted as income or spending.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

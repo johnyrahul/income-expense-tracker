@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class], version = 4, exportSchema = true)
+@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun txnDao(): TxnDao
@@ -18,7 +18,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "expense-tracker.db")
                 // v1 was the skeleton placeholder table; nothing real to keep.
                 .fallbackToDestructiveMigrationFrom(1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /** v3 adds account aliases (for merged accounts) and savings accounts. Keeps all existing data. */
@@ -37,6 +37,19 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `accounts` ADD COLUMN `ownership` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE `accounts` SET `ownership` = 1 WHERE `kind` = 'CASH'")
+            }
+        }
+
+        /**
+         * v5 remembers which categories the user chose (never re-guessed) and which messages'
+         * transactions they deleted (never re-imported). Keeps all existing data; manual entries
+         * and imported backups count as the user's choice.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `userSet` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `transactions` SET `userSet` = 1 WHERE `source` IN ('MANUAL', 'IMPORT')")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `deleted_sources` (`sourceKey` TEXT NOT NULL, PRIMARY KEY(`sourceKey`))")
             }
         }
     }

@@ -1,0 +1,92 @@
+package dev.expensetracker.data
+
+import android.app.Application
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.Executors
+
+/**
+ * Updates re-run the repair and re-read the SMS inbox. Whatever the user changed must survive:
+ * chosen categories, deleted transactions, account names/flags/ownership and manual entries.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class KeepsUserChangesTest {
+    private lateinit var db: AppDatabase
+    private lateinit var repo: TransactionRepository
+
+    private val day = 24 * 60 * 60 * 1000L
+    private val t0 = 1_796_000_000_000L
+
+    private val toPerson = "Sent Rs.400.00 From HDFC Bank A/C *1234 To RAMESH KUMAR On 03/12/26 Ref 433812345601 Not You? Call 18002586161"
+    private val swiggy = "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345602 Not You? Call 18002586161"
+    private val salary = "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+
+    @Before fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .setTransactionExecutor(Executors.newSingleThreadExecutor())
+            .build()
+        repo = TransactionRepository(db)
+    }
+
+    @After fun tearDown() = db.close()
+
+    private suspend fun importAll() {
+        repo.ingestMessage(toPerson, "AD-HDFCBK", t0, Sources.SMS, "sms:AD-HDFCBK:a")
+        repo.ingestMessage(swiggy, "AD-HDFCBK", t0 + day, Sources.SMS, "sms:AD-HDFCBK:b")
+        repo.ingestMessage(salary, "AD-HDFCBK", t0 + 2 * day, Sources.SMS, "sms:AD-HDFCBK:c")
+    }
+
+    @Test fun repairAndRescanKeepUserChanges() = runBlocking {
+        importAll()
+        val txns = db.txnDao()
+        val sms = txns.getBySource(Sources.SMS)
+        assertEquals(3, sms.size)
+        val person = sms.single { it.sourceKey == "sms:AD-HDFCBK:a" }
+        val food = sms.single { it.sourceKey == "sms:AD-HDFCBK:b" }
+
+        // The user answers a review, deletes a transaction, edits the account and adds cash.
+        repo.setCategory(person.id, "Gifts & Donations", rememberForMerchant = false)
+        repo.delete(food.id)
+        val account = db.accountDao().getAll().single { it.last4 == "1234" }
+        repo.renameAccount(account, "Salary account")
+        repo.setSavings(db.accountDao().get(account.id)!!, true)
+        repo.setOwnership(db.accountDao().get(account.id)!!, Ownership.MINE)
+        repo.addManual(5000, false, "Groceries", "Corner shop", "", null, t0)
+
+        // An update: repair, then the whole inbox is read again.
+        repo.repairSmsTransactions()
+        importAll()
+
+        val after = txns.getBySource(Sources.SMS)
+        val personAfter = after.single { it.sourceKey == "sms:AD-HDFCBK:a" }
+        assertEquals("Gifts & Donations", personAfter.category)
+        assertFalse(personAfter.needsReview)
+        assertTrue(personAfter.userSet)
+        assertNull("deleted transaction came back", after.firstOrNull { it.sourceKey == "sms:AD-HDFCBK:b" })
+        assertEquals(2, after.size)
+
+        val accountAfter = db.accountDao().get(account.id)!!
+        assertEquals("Salary account", accountAfter.name)
+        assertTrue(accountAfter.isSavings)
+        assertEquals(Ownership.MINE, accountAfter.ownership)
+        assertEquals(personAfter.accountId, account.id)
+
+        val manual = txns.getBySource(Sources.MANUAL)
+        assertEquals(1, manual.size)
+        assertEquals("Groceries", manual.single().category)
+    }
+}

@@ -17,6 +17,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +75,8 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
     val t = item.txn
     var category by remember(t.id) { mutableStateOf(t.category) }
     var rememberIt by remember(t.id) { mutableStateOf(t.merchant.isNotBlank()) }
+    var description by remember(t.id) { mutableStateOf(t.note) }
+    var saveAsCategory by remember(t.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -97,13 +100,21 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
                 )
             }
             MessageBox(t.rawText, TransactionRepository.senderOf(t.sourceKey), t.timestamp)
-            Picker(
-                label = "Category",
-                selected = category,
-                options = categoriesFor(t.isIncome, t.category),
-                display = { it },
-                onSelect = { category = it },
+            CategoryChooser(t.isIncome, item.account?.kind, category) { category = it }
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("What was it for? (optional)") },
+                placeholder = { Text("e.g. local shop, plumber, school fees") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
+            if (description.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = saveAsCategory, onCheckedChange = { saveAsCategory = it })
+                    Text("Save \"${description.trim()}\" as a new category", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             if (t.merchant.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = rememberIt, onCheckedChange = { rememberIt = it })
@@ -113,7 +124,7 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { onOpen(t.id) }) { Text("Details") }
                 Row(Modifier.weight(1f)) {}
-                FilledTonalButton(onClick = { vm.setCategory(t.id, category, rememberIt) }) { Text("Confirm") }
+                FilledTonalButton(onClick = { vm.confirmReview(t, category, rememberIt, description, saveAsCategory) }) { Text("Confirm") }
             }
         }
     }

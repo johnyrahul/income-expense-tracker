@@ -80,7 +80,7 @@ object TransactionParser {
     )
     // "UPI/P2A/433812345678/RAMESH KUMAR Not you?...": the name may have spaces.
     private val UPI_PATH = Regex(
-        """UPI/(?:P2[AM]|CR|DR)?/?\d{6,}/([A-Za-z0-9&'@_\- ]+?)(?=\s+(?:not\s+you|avl|avbl|bal|ref|on|whatsapp|axis|if)\b|\s*[/.,]|\s*$)""",
+        """UPI/(?:P2[AM]|CR|DR)?/?\d{6,}/([A-Za-z0-9&'@_.\- ]+?)(?=\s+(?:not\s+you|avl|avbl|bal|ref|on|whatsapp|axis|if)\b|\s*[/,]|\.(?:\s|$)|\s*$)""",
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_CARD = Regex("""\bcredit\s*card\b|\bcc\s*(no|ending|x)|\bavl\.?\s*(credit\s*)?(lmt|limit)\b|\bavailable\s+(credit\s+)?limit\b""", RegexOption.IGNORE_CASE)

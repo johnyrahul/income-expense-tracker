@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
+import dev.expensetracker.data.Ownership
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -95,18 +96,27 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             Section("Bank SMS")
-            Hint("Reads bank and card alerts from your SMS inbox (last 6 months on first scan), and new ones as they arrive. Personal chats from phone numbers are skipped. Nothing leaves your phone.")
             if (smsGranted) {
+                // Re-read after each scan (busy flips back to false).
+                val scanned = remember(busy) { vm.settings.smsScannedCount }
+                val lastScan = remember(busy) { vm.settings.lastSmsScan }
+                Text(
+                    if (lastScan > 0) "$scanned SMS scanned" else "Not scanned yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("smsScanned"),
+                )
+                if (lastScan > 0) Hint("Last scan: ${formatWhen(lastScan)}")
+
                 OutlinedButton(onClick = vm::scanSms, enabled = !busy) { Text("Scan SMS inbox now") }
             } else {
+                Hint("Reads bank and card alerts from your SMS inbox (last 6 months on first scan), and new ones as they arrive. Nothing leaves your phone.")
                 Button(onClick = {
                     smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                 }) { Text("Allow SMS access") }
             }
 
-            HorizontalDivider()
-            Section("Gmail")
-            GmailSection(vm, busy, context)
+            // Gmail import is parked (Google blocks unverified apps on Advanced Protection accounts);
+            // GmailSection stays for when it's picked up again.
 
             HorizontalDivider()
             Section("Daily cash reminder")
@@ -118,8 +128,49 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             Section("Accounts and cards")
             val unreviewed by vm.unreviewedAccounts.collectAsStateWithLifecycle()
             Hint("Accounts and cards are found automatically from your alerts. Mark which ones are yours, rename them, or merge duplicates.")
+            val mine = accounts.filter { it.ownership == Ownership.MINE }
+            listOf(
+                "Bank accounts" to mine.filter { it.kind == AccountKinds.BANK },
+                "Credit cards" to mine.filter { it.kind == AccountKinds.CREDIT_CARD },
+                "FASTag and wallets" to mine.filter { it.kind == AccountKinds.WALLET },
+                "Cash" to mine.filter { it.kind == AccountKinds.CASH },
+            ).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("$title (${list.size})", style = MaterialTheme.typography.titleSmall)
+                        list.forEach { a ->
+                            Text(
+                                a.name + if (a.isSavings) " · savings" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+            if (mine.none { it.kind != AccountKinds.CASH }) {
+                Hint("You haven't marked any accounts or cards as yours yet.")
+            }
             OutlinedButton(onClick = onAccounts) {
                 Text(if (unreviewed > 0) "Review accounts ($unreviewed to confirm)" else "Manage accounts (${accounts.size})")
+            }
+
+            if (smsGranted) {
+                HorizontalDivider()
+                Section("Advanced")
+                var confirmFull by remember { mutableStateOf(false) }
+                Hint("The app reads the last 6 months of SMS. Scan your whole inbox to bring in older transactions too. This can take a few minutes.")
+                OutlinedButton(onClick = { confirmFull = true }, enabled = !busy) { Text("Scan all SMS from the beginning") }
+                if (confirmFull) {
+                    AlertDialog(
+                        onDismissRequest = { confirmFull = false },
+                        title = { Text("Scan all SMS?") },
+                        text = { Text("Reads every message in your inbox, however old. Transactions already imported aren't added twice.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmFull = false; vm.scanWholeSmsInbox() }) { Text("Scan") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmFull = false }) { Text("Cancel") } },
+                    )
+                }
             }
 
             HorizontalDivider()

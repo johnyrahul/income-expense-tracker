@@ -49,6 +49,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = app.repository
     val settings = app.settings
 
+    init {
+        loadCustomCategories()
+    }
+
     private val _month = MutableStateFlow(YearMonth.now())
     val month: StateFlow<YearMonth> = _month.asStateFlow()
 
@@ -100,6 +104,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.setCategory(id, category, remember)
     }
 
+    /**
+     * Confirms a reviewed transaction. [description] (what it was for) is kept as the note; with
+     * [saveAsCategory] it also becomes a new category of the user's own and is used for this one.
+     */
+    fun confirmReview(txn: Txn, category: String, remember: Boolean, description: String, saveAsCategory: Boolean) =
+        viewModelScope.launch {
+            val text = description.trim()
+            val chosen = if (saveAsCategory && text.isNotEmpty()) {
+                settings.addCustomCategory(txn.isIncome, text)
+                loadCustomCategories()
+                text
+            } else {
+                category
+            }
+            if (text.isNotEmpty() && text != txn.note) repo.update(txn.copy(note = text))
+            repo.setCategory(txn.id, chosen, remember)
+        }
+
+    private fun loadCustomCategories() {
+        CustomCategories.expense.apply { clear(); addAll(settings.customCategories(false)) }
+        CustomCategories.income.apply { clear(); addAll(settings.customCategories(true)) }
+    }
+
     fun saveNote(txn: Txn, note: String) = viewModelScope.launch { repo.update(txn.copy(note = note)) }
     fun delete(id: Long) = viewModelScope.launch { repo.delete(id) }
     fun renameAccount(account: Account, name: String) = viewModelScope.launch { repo.renameAccount(account, name) }
@@ -148,6 +175,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun scanSms() = runBusy {
         val added = app.smsImporter.scanInbox()
         _message.value = if (added == 0) "No new bank SMS found" else "Added $added transactions from SMS"
+    }
+
+    fun scanWholeSmsInbox() = runBusy {
+        val added = app.smsImporter.scanWholeInbox()
+        _message.value = if (added == 0) "No new bank SMS found in the full inbox" else "Added $added older transactions from SMS"
     }
 
     fun hasSmsPermission() = app.smsImporter.hasPermission()

@@ -78,13 +78,12 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
                 )
             }
 
-            Picker(
+            CategoryChooser(
+                isIncome = t.isIncome,
+                accountKind = current.account?.kind,
+                category = t.category,
                 label = if (t.needsReview) "Category (needs review)" else "Category",
-                selected = t.category,
-                options = categoriesFor(t.isIncome, t.category),
-                display = { it },
-                onSelect = { vm.setCategory(t.id, it, rememberMerchant) },
-            )
+            ) { vm.setCategory(t.id, it, rememberMerchant) }
             if (t.merchant.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = rememberMerchant, onCheckedChange = { rememberMerchant = it })
