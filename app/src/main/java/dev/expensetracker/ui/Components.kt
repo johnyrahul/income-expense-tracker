@@ -129,3 +129,22 @@ fun categoriesFor(isIncome: Boolean, current: String? = null): List<String> {
     val base = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
     return if (current != null && current !in base) base + current else base
 }
+
+/** The original alert, so the user can check what the app read. */
+@Composable
+fun MessageBox(text: String, sender: String?, receivedAt: Long?, modifier: Modifier = Modifier) {
+    if (text.isBlank()) return
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val header = listOfNotNull(sender?.let { "From $it" }, receivedAt?.let { formatDateTime(it) }).joinToString(" · ")
+            if (header.isNotBlank()) {
+                Text(header, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(text.trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

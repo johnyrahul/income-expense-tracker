@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.expensetracker.ExpenseTrackerApp
 import dev.expensetracker.data.Account
+import dev.expensetracker.data.AccountKinds
+import dev.expensetracker.data.Ownership
 import dev.expensetracker.data.Txn
 import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Categorizer
@@ -63,7 +65,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _month,
         _accountFilter,
     ) { list, m, accountId ->
-        val filtered = if (accountId == null) list else list.filter { it.txn.accountId == accountId }
+        // Accounts the user marked "not mine" are left out everywhere.
+        val own = list.filter { it.account?.ownership != Ownership.NOT_MINE }
+        val filtered = if (accountId == null) own else own.filter { it.txn.accountId == accountId }
         // Card bill payments and self transfers move money between your own accounts: not income or spend.
         val counted = filtered.filter { it.txn.category !in Categorizer.NON_SPEND_CATEGORIES }
         MonthSummary(
@@ -115,6 +119,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             "${account.name} is a regular account again. Recategorize old deposits from the transaction screen if needed."
         }
+    }
+
+    /** Accounts found in messages that the user hasn't marked mine / not mine yet. */
+    val unreviewedAccounts: StateFlow<Int> = repo.allAccounts
+        .map { list -> list.count { it.ownership == Ownership.UNKNOWN && it.kind != AccountKinds.CASH } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** Latest message per account id, so the user can recognise it. */
+    val accountSamples: StateFlow<Map<Long, String>> = repo.accountSamples
+        .map { list -> list.associate { it.accountId to it.rawText } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    fun setOwnership(account: Account, ownership: Int) = viewModelScope.launch {
+        repo.setOwnership(account, ownership)
+        if (ownership == Ownership.NOT_MINE && _accountFilter.value == account.id) _accountFilter.value = null
     }
 
     fun mergeAccounts(from: Account, into: Account) = runBusy {

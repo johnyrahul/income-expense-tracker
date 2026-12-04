@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.expensetracker.data.TransactionRepository
 import dev.expensetracker.data.TxnWithAccount
 
 /** The human-in-the-loop queue: transactions whose category was a guess. */
@@ -95,6 +96,7 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
                     color = amountColor(t.isIncome),
                 )
             }
+            MessageBox(t.rawText, TransactionRepository.senderOf(t.sourceKey), t.timestamp)
             Picker(
                 label = "Category",
                 selected = category,

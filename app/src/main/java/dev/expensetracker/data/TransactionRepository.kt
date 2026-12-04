@@ -19,6 +19,7 @@ class TransactionRepository(private val db: AppDatabase) {
 
     val allAccounts = accounts.observeAll()
     val countsByAccount = txns.observeCountsByAccount()
+    val accountSamples = txns.observeSamples()
     val needsReview = txns.observeNeedsReview()
     val needsReviewCount = txns.observeNeedsReviewCount()
 
@@ -37,6 +38,8 @@ class TransactionRepository(private val db: AppDatabase) {
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
             val account = accountFor(parsed)
+            // Alerts for an account the user said isn't theirs are ignored.
+            if (account?.ownership == Ownership.NOT_MINE) return@withTransaction false
             if (parsed.reference != null && txns.existsReference(parsed.reference!!, parsed.amountPaise)) return@withTransaction false
             if (findDuplicate(parsed, account?.id, timestamp, source, sourceKey, text) != null) return@withTransaction false
             val (category, confident) = categorize(parsed, text)
@@ -206,7 +209,15 @@ class TransactionRepository(private val db: AppDatabase) {
         return accounts.find(bank, last4, kind)!!
     }
 
-    suspend fun cashAccount(): Account = accounts.cash() ?: getOrCreateAccount("", "", AccountKinds.CASH, "Cash")
+    suspend fun cashAccount(): Account = accounts.cash() ?: run {
+        accounts.insert(Account(name = "Cash", bank = "", last4 = "", kind = AccountKinds.CASH, ownership = Ownership.MINE))
+        accounts.cash()!!
+    }
+
+    suspend fun setOwnership(account: Account, ownership: Int) {
+        val fresh = accounts.get(account.id) ?: return
+        accounts.update(fresh.copy(ownership = ownership))
+    }
 
     suspend fun renameAccount(account: Account, name: String) {
         val fresh = accounts.get(account.id) ?: return

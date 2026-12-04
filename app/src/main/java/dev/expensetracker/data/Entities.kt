@@ -14,6 +14,15 @@ object AccountKinds {
     const val WALLET = "WALLET"
 }
 
+/** Whether a detected account is the user's own. */
+object Ownership {
+    /** Found in messages, not confirmed yet. Counted until the user says otherwise. */
+    const val UNKNOWN = 0
+    const val MINE = 1
+    /** Someone else's (e.g. a family member's alerts on this phone): ignored and left out of totals. */
+    const val NOT_MINE = 2
+}
+
 object Sources {
     const val SMS = "SMS"
     const val EMAIL = "EMAIL"
@@ -38,6 +47,8 @@ data class Account(
      * Deposits are transfers between the user's own accounts, not income or spending.
      */
     @ColumnInfo(defaultValue = "0") val isSavings: Boolean = false,
+    /** One of [Ownership]. */
+    @ColumnInfo(defaultValue = "0") val ownership: Int = Ownership.UNKNOWN,
 )
 
 @Entity(
@@ -83,6 +94,9 @@ data class AccountAlias(
     val kind: String,
     val accountId: Long,
 )
+
+/** The latest message seen for an account, to help the user recognise it. */
+data class AccountSample(val accountId: Long, val rawText: String)
 
 /** Number of transactions on an account (null = no account). */
 data class AccountCount(val accountId: Long?, val n: Int)
