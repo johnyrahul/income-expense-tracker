@@ -109,7 +109,7 @@ wait_for "₹1,824"
 open_screen "Settings" "Bank SMS"; shot 2-settings; alive "settings"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"
-open_screen "Budget" "Add budget"; shot 3b-budget; alive "budget"
+open_screen "Budget" "addBudget"; shot 3b-budget; alive "budget"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"
 open_screen "add" "Add transaction"; shot 3-add; alive "add"
