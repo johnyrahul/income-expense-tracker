@@ -21,11 +21,18 @@ send_sms VK-SBIUPI "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf 
 send_sms AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
 sleep 5
 
+# Dump the UI tree fresh; a failed dump must not leave the previous screen's file behind.
+dump_ui() {
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+  local out
+  out=$(adb shell uiautomator dump /sdcard/ui.xml 2>&1 || true)
+  case "$out" in *dumped*) ;; *) echo "uiautomator dump failed: $out" ;; esac
+}
 shot() {
   adb exec-out screencap -p > "smoke/$1.png" || true
   # Print what is on screen so the log shows each screen's content.
   echo "----- screen: $1 -----"
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  dump_ui
   adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | sed -E 's/^(text|content-desc)=//' | tr '\n' '|' || true
   echo
 }
@@ -40,7 +47,7 @@ sleep 6; shot 1-summary; alive "launch"
 
 # Settings screen (top-right gear): tap by content description via uiautomator.
 tap_desc() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  dump_ui
   local bounds
   bounds=$( (adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text|resource-id)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/') || true)
   if [ -z "$bounds" ]; then echo "Could not find '$1' on screen"; return 1; fi
@@ -50,7 +57,7 @@ tap_desc() {
 }
 
 screen_has() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  dump_ui
   adb shell cat /sdcard/ui.xml 2>/dev/null | grep -qF "$1"
 }
 # Wait until text appears (retrying), or fail.
@@ -60,6 +67,8 @@ wait_for() {
   echo "--- crash / error log ---"
   adb logcat -d | grep -E -A 40 "FATAL EXCEPTION|AndroidRuntime" | head -120 || true
   adb logcat -d -s ExpenseTracker:* ExpenseTracker.Gmail:* | tail -40 || true
+  adb shell dumpsys activity top | grep -E "ACTIVITY|mResumed" | head -5 || true
+  adb logcat -d | grep -E " $(adb shell pidof dev.expensetracker | tr -d '\r') .* [EW] " | tail -40 || true
   exit 1
 }
 # Tap, then confirm the expected screen opened (retry once: the list may shift while SMS arrive).
