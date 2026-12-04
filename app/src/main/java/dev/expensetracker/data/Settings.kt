@@ -17,6 +17,11 @@ class Settings(context: Context) {
         get() = prefs.getLong("last_sms_scan", 0)
         set(v) = prefs.edit { putLong("last_sms_scan", v) }
 
+    /** SMS messages read from the inbox so far (the whole lookback window plus newer ones). */
+    var smsScannedCount: Int
+        get() = prefs.getInt("sms_scanned_count", 0)
+        set(v) = prefs.edit { putInt("sms_scanned_count", v) }
+
     var lastEmailScan: Long
         get() = prefs.getLong("last_email_scan", 0)
         set(v) = prefs.edit { putLong("last_email_scan", v) }

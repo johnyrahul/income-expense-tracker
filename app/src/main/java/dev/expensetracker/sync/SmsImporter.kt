@@ -35,6 +35,8 @@ class SmsImporter(
             // so messages already in the database aren't added twice.
             settings.lastSmsScan = 0
         }
+        val previousScan = settings.lastSmsScan
+        var scanned = 0
         val since = settings.lastSmsScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(1))
             ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
         val startedAt = System.currentTimeMillis()
@@ -53,9 +55,12 @@ class SmsImporter(
                 val address = c.getString(addrIdx)
                 val body = c.getString(bodyIdx) ?: continue
                 val date = c.getLong(dateIdx)
+                // Rescans overlap the previous one by a day; count each message once.
+                if (date >= previousScan) scanned++
                 if (ingest(address, body, date)) added++
             }
         }
+        settings.smsScannedCount = (if (previousScan == 0L) 0 else settings.smsScannedCount) + scanned
         settings.lastSmsScan = startedAt
         return added
     }

@@ -96,18 +96,27 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             Section("Bank SMS")
-            Hint("Reads bank and card alerts from your SMS inbox (last 6 months on first scan), and new ones as they arrive. Personal chats from phone numbers are skipped. Nothing leaves your phone.")
             if (smsGranted) {
+                // Re-read after each scan (busy flips back to false).
+                val scanned = remember(busy) { vm.settings.smsScannedCount }
+                val lastScan = remember(busy) { vm.settings.lastSmsScan }
+                Text(
+                    if (lastScan > 0) "$scanned SMS scanned" else "Not scanned yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("smsScanned"),
+                )
+                if (lastScan > 0) Hint("Last scan: ${formatWhen(lastScan)}")
+
                 OutlinedButton(onClick = vm::scanSms, enabled = !busy) { Text("Scan SMS inbox now") }
             } else {
+                Hint("Reads bank and card alerts from your SMS inbox (last 6 months on first scan), and new ones as they arrive. Nothing leaves your phone.")
                 Button(onClick = {
                     smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                 }) { Text("Allow SMS access") }
             }
 
-            HorizontalDivider()
-            Section("Gmail")
-            GmailSection(vm, busy, context)
+            // Gmail import is parked (Google blocks unverified apps on Advanced Protection accounts);
+            // GmailSection stays for when it's picked up again.
 
             HorizontalDivider()
             Section("Daily cash reminder")
