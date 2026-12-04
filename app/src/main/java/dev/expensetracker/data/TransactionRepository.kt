@@ -129,9 +129,10 @@ class TransactionRepository(private val db: AppDatabase) {
         if (p.bank == null && p.accountLast4 == null) return null
         val kind = if (p.accountKind == AccountKind.CREDIT_CARD) AccountKinds.CREDIT_CARD else AccountKinds.BANK
         val last4 = p.accountLast4 ?: run {
-            val numbered = accounts.findNumbered(p.bank!!, kind)
+            val bankName = p.bank!!
+            val numbered = accounts.findNumbered(bankName, kind)
             return when (numbered.size) {
-                0 -> getOrCreateAccount(p.bank, "", kind, null)
+                0 -> getOrCreateAccount(bankName, "", kind, null)
                 1 -> numbered.single()
                 else -> null
             }
