@@ -1,0 +1,202 @@
+package dev.expensetracker.parser
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Account detection cases taken from real (masked) alerts that created duplicate accounts. */
+class AccountDetectionTest {
+
+    private fun parse(text: String, sender: String? = null) =
+        requireNotNull(TransactionParser.parse(text, sender)) { "Expected a transaction from: $text" }
+
+    @Test fun mutualFundSipIsInvestmentWithoutAccount() {
+        val t = parse(
+            "Dear Investor, Your SIP Purchase in Folio XXXX9231/82 under HDFC Small Cap Fund - Regular Growth for Rs. 4,999.75 has been processed at NAV of 120.45 on 02-12-2026.",
+            "AD-HDFCMF-S",
+        )
+        assertEquals(499975L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertTrue(t.isInvestment)
+        assertNull(t.bank)
+        assertNull(t.accountLast4)
+        assertEquals("Investments", Categorizer.categorize(t, "").category)
+    }
+
+    @Test fun neftMoneyTransferToPayeeIsDebit() {
+        val t = parse(
+            "HDFC Bank : NEFT money transfer Txn No HDFCH00123456789 for Rs INR 30,000.00 has been credited to Ramesh Kumar on 30-11-2026 at 11:15:02",
+            "VM-HDFCBK",
+        )
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(3000000L, t.amountPaise)
+        assertNull(t.accountLast4)
+        assertEquals("HDFC", t.bank)
+    }
+
+    @Test fun upiAtmWithdrawalReadsUnmaskedAccount() {
+        val t = parse("UPI ATM Withdrawal:Rs.2500. From:HDFC Bank A/c 5000 At:HDFC ATM On:01-12-26", "AD-HDFCBK")
+        assertEquals("5000", t.accountLast4)
+        assertEquals(AccountKind.BANK, t.accountKind)
+        assertEquals(TxnType.DEBIT, t.type)
+    }
+
+    @Test fun cardPaymentReceivedEndingWith() {
+        val t = parse(
+            "DEAR CARDMEMBER, PAYMENT OF Rs. 12,345.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 1537 ON 01-DEC-26. THANK YOU",
+            "AD-HDFCBK",
+        )
+        assertEquals("1537", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertTrue(t.isCardBillPayment)
+    }
+
+    @Test fun refundCreditedToCardEnding() {
+        val t = parse("Rs.499.00 has been credited to your HDFC Bank card ending 1537 on 01-12-26 as refund from AMAZON", "AD-HDFCBK")
+        assertEquals("1537", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals(TxnType.CREDIT, t.type)
+    }
+
+    @Test fun cardSpendWithoutCreditWordIsCreditCard() {
+        val t = parse("Rs.8094.4 spent on HDFC Bank Card x1537 at RELIANCE SMART on 2026-11-28:19:02:11. Not You? Call 18002586161", "AD-HDFCBK")
+        assertEquals("1537", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+    }
+
+    @Test fun debitCardSpendStaysBank() {
+        val t = parse("Rs.350.00 spent on HDFC Bank Debit Card x4455 at CAFE COFFEE DAY on 2026-11-28", "AD-HDFCBK")
+        assertEquals(AccountKind.BANK, t.accountKind)
+    }
+
+    @Test fun sbiUpiAppAlertHasNoBank() {
+        val t = parse(
+            "Dear SBI User, your A/c X5000-credited by Rs.2463 on 05Oct26 transfer from Suresh Ref No 527812345678 -SBI",
+            "JM-SBIUPI-S",
+        )
+        assertEquals("5000", t.accountLast4)
+        assertNull(t.bank)
+        assertEquals(TxnType.CREDIT, t.type)
+    }
+
+    @Test fun sbiDepositToOwnAccountIsCredit() {
+        val t = parse(
+            "Your A/C XXXXX0398 Credited INR 12,500.00 on 10/06/26 -Deposit by transfer from Mr. Ramesh. Avl Bal INR 12,500.00-SBI",
+            "AD-SBIBNK",
+        )
+        assertEquals("0398", t.accountLast4)
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals("SBI", t.bank)
+    }
+
+    @Test fun loanApplicationIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Dear Customer, your loan application no 12345678 for Rs.5,00,000 has been received. SBI",
+                "AD-SBIBNK",
+            ),
+        )
+    }
+
+    @Test fun epfoBalanceIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Dear Member, your contribution of Rs. 3,600 for due month 112026 has been received. Your Passbook Balance against TNMAS00123450001415 is Rs. 2,45,000. -EPFO",
+                "VM-EPFOHO",
+            ),
+        )
+    }
+
+    @Test fun dcbBankIsRecognised() {
+        val t = parse("INR 2.00 credited to your DCB Bank A/c XX3643 on 01-12-26 by UPI", "AD-DCBBNK-S")
+        assertEquals("DCB Bank", t.bank)
+        assertEquals("3643", t.accountLast4)
+    }
+
+    @Test fun folioNumberIsNotAnAccount() {
+        val t = parse("Rs.1000 debited from A/c XX5000 for SIP folio 9231/82", "AD-HDFCBK")
+        assertTrue(t.isInvestment)
+    }
+
+    @Test fun unmaskedThreeDigitsAreNotAnAccount() {
+        val t = parse("Rs.150 debited from a/c 189 on 01-12-26 to VPA abc@okicici", "AD-ICICIB")
+        assertNull(t.accountLast4)
+    }
+
+    @Test fun federalSpendTakesNumberFromSmsBlockCode() {
+        val t = parse(
+            "Rs 600.76 spent@ DISTRICT M on 06NOV26 20:09 Bal Rs 2553.24 Ref 123456789012. Not you? Call 18004251199/ SMS NO 2662 to 9895088888 -Federal Bank",
+            "AX-FEDBNK-S",
+        )
+        assertEquals("2662", t.accountLast4)
+        assertEquals("Federal", t.bank)
+        assertEquals(60076L, t.amountPaise)
+    }
+
+    @Test fun yesBankCardPaymentEnding() {
+        val t = parse(
+            "Dear Cardmember, payment of Rs.74,790.31 is received towards your YES BANK Credit Card ending 1662. It will reflect in your Credit Card within 1-2 working days",
+            "VA-YESBNK-S",
+        )
+        assertEquals("1662", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertTrue(t.isCardBillPayment)
+    }
+
+    @Test fun yesBankAutopayFromYesbakSender() {
+        val t = parse(
+            "Your RuPay Credit Card has been successfully debited with Rs.89.00 on 15/11/2026 towards Google UPI AutoPay, ab12cd@pingpay.-Yes Bank",
+            "JX-YESBAK-S",
+        )
+        assertEquals("Yes Bank", t.bank)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+    }
+
+    @Test fun payerVpaDoesNotDecideBank() {
+        val t = parse(
+            "INR 2.00 credited to your DCB Bank a/c 3643 from UPI ID goog-payments@axisbank. UPI ref. 123456789012. Available balance INR 2002.36.",
+            "AD-DCBANK-T",
+        )
+        assertEquals("DCB Bank", t.bank)
+        assertEquals("3643", t.accountLast4)
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals("DCB Bank", Banks.detect(null, "INR 2.00 credited to your DCB Bank a/c 3643 from UPI ID goog-payments@axisbank."))
+    }
+
+    @Test fun dcbAlertAccountNo() {
+        val t = parse(
+            "DCB Bank Alert - A/c no. *3643 is credited by INR 2329. Avail Bal is INR 6533.70 on 17-nov-2026 04:21 AM. View on Mobile Banking at https://a.dcbbk.in/abc",
+            "JD-DCBANK-S",
+        )
+        assertEquals("DCB Bank", t.bank)
+        assertEquals("3643", t.accountLast4)
+        assertEquals(232900L, t.amountPaise)
+    }
+
+    @Test fun iciciThreeDigitMaskKept() {
+        val t = parse(
+            "ICICI Bank Acct XX189 debited for Rs 10.00 on 21-Oct-26; SHOP credited. UPI:123456789012. Call 18002662 for dispute. SMS BLOCK 189 to 9215676766.",
+            "AD-ICICIT-S",
+        )
+        assertEquals("189", t.accountLast4)
+    }
+
+    @Test fun scapiaAddOnSpendIsCreditCard() {
+        val t = parse(
+            "₹150.00 spent by Priya at CAFE using their add-on Scapia Federal Credit Card. View more details on the Scapia app - Federal Bank",
+            "VM-FEDSCP-S",
+        )
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Federal", t.bank)
+    }
+
+    @Test fun rewardsNoticeIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Your txn of ₹2,618.00 at SHOP on your Scapia Federal RuPay credit card earned you 5% rewards! Not you? Call 18001234567. - Federal Bank",
+                "TX-FEDSCP-S",
+            ),
+        )
+    }
+}

@@ -14,7 +14,7 @@ data class ParsedTransaction(
     val amountPaise: Long,
     val type: TxnType,
     val merchant: String?,
-    /** Last 3-4 digits of the account or card, when the alert mentions it. */
+    /** Last 4 digits of the account or card, when the alert mentions it. */
     val accountLast4: String?,
     val accountKind: AccountKind,
     /** Short bank name, e.g. "HDFC", when it can be told from the sender or text. */
@@ -24,6 +24,8 @@ data class ParsedTransaction(
     /** Paying a credit card bill. Not an expense by itself: the card spends were already counted. */
     val isCardBillPayment: Boolean = false,
     val reference: String?,
+    /** Mutual fund / SIP purchase: counted as an Investments expense, with no bank account. */
+    val isInvestment: Boolean = false,
 )
 
 data class CategoryGuess(

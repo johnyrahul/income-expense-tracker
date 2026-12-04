@@ -1,5 +1,6 @@
 package dev.expensetracker.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -30,6 +31,11 @@ data class Account(
     /** Last digits of the account/card number, "" when unknown. */
     val last4: String,
     val kind: String,
+    /**
+     * A savings/investment account the user only pays into (e.g. Sukanya Samriddhi, PPF).
+     * Deposits are transfers between the user's own accounts, not income or spending.
+     */
+    @ColumnInfo(defaultValue = "0") val isSavings: Boolean = false,
 )
 
 @Entity(
@@ -63,6 +69,21 @@ data class Txn(
     val note: String = "",
     val rawText: String = "",
 )
+
+/**
+ * Remembers that an account key (bank + last digits + kind) was merged into another account,
+ * so future messages with that key land in the merged account.
+ */
+@Entity(tableName = "account_aliases", primaryKeys = ["bank", "last4", "kind"])
+data class AccountAlias(
+    val bank: String,
+    val last4: String,
+    val kind: String,
+    val accountId: Long,
+)
+
+/** Number of transactions on an account (null = no account). */
+data class AccountCount(val accountId: Long?, val n: Int)
 
 /** The user's category choice for a merchant, applied to future transactions from it. */
 @Entity(tableName = "merchant_rules")

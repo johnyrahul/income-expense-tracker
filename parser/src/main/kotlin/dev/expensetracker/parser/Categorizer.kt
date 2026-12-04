@@ -52,6 +52,7 @@ object Categorizer {
 
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
         if (txn.isCardBillPayment) return CategoryGuess(CARD_BILL, confident = true)
+        if (txn.isInvestment) return CategoryGuess("Investments", confident = true)
 
         val merchant = " ${txn.merchant.orEmpty()} ".lowercase()
         val text = " $rawText ".lowercase()

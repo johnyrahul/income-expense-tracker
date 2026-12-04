@@ -18,6 +18,7 @@ class TransactionRepository(private val db: AppDatabase) {
     private val rules = db.merchantRuleDao()
 
     val allAccounts = accounts.observeAll()
+    val countsByAccount = txns.observeCountsByAccount()
     val needsReview = txns.observeNeedsReview()
     val needsReviewCount = txns.observeNeedsReviewCount()
 
@@ -36,12 +37,9 @@ class TransactionRepository(private val db: AppDatabase) {
         return db.withTransaction {
             val account = accountFor(parsed)
             if (parsed.reference != null && txns.existsReference(parsed.reference!!, parsed.amountPaise)) return@withTransaction false
-            val window = 30 * 60 * 1000L
-            if (txns.findNear(parsed.amountPaise, parsed.type == TxnType.CREDIT, account?.id, timestamp - window, timestamp + window, source).isNotEmpty()) {
-                return@withTransaction false
-            }
+            if (findDuplicate(parsed, account?.id, timestamp, source, sourceKey, text) != null) return@withTransaction false
             val (category, confident) = categorize(parsed, text)
-            txns.insert(
+            val id = txns.insert(
                 Txn(
                     amountPaise = parsed.amountPaise,
                     isIncome = parsed.type == TxnType.CREDIT,
@@ -56,8 +54,42 @@ class TransactionRepository(private val db: AppDatabase) {
                     reference = parsed.reference.orEmpty(),
                     rawText = text,
                 ),
-            ) > 0
+            )
+            if (id > 0) txns.get(id)?.let { linkSelfTransfer(it) }
+            id > 0
         }
+    }
+
+    /**
+     * Money moved between the user's own accounts is a transfer, not income or spending: marks the
+     * debit and the matching credit (same amount, another of the user's accounts) as Self Transfer.
+     * Deposits into a savings account match within 3 days; other transfers must be bank transfers
+     * (UPI/IMPS/NEFT/RTGS) within 2 hours, so unrelated same-amount payments aren't paired.
+     */
+    private suspend fun linkSelfTransfer(t: Txn) {
+        if (t.accountId == null || t.category in Categorizer.NON_SPEND_CATEGORIES) return
+        val savingsIds = accounts.getAll().filter { it.isSavings }.map { it.id }.toSet()
+        val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
+            .filter { it.accountId != null && it.accountId != t.accountId && it.category !in Categorizer.NON_SPEND_CATEGORIES }
+        val match = near.filter { other ->
+            val credit = if (t.isIncome) t else other
+            val gap = kotlin.math.abs(other.timestamp - t.timestamp)
+            if (credit.accountId in savingsIds) {
+                true
+            } else {
+                gap <= 2 * 60 * 60 * 1000L && t.mode in TRANSFER_MODES && other.mode in TRANSFER_MODES
+            }
+        }.minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) }
+        val isSavingsDeposit = t.isIncome && t.accountId in savingsIds
+        if (match == null && !isSavingsDeposit) return
+        txns.update(t.copy(category = Categorizer.SELF_TRANSFER, needsReview = false))
+        match?.let { txns.update(it.copy(category = Categorizer.SELF_TRANSFER, needsReview = false)) }
+    }
+
+    suspend fun setSavings(account: Account, savings: Boolean) = db.withTransaction {
+        val fresh = accounts.get(account.id) ?: return@withTransaction
+        accounts.update(fresh.copy(isSavings = savings))
+        if (savings) txns.getIncomeOn(account.id).forEach { t -> txns.get(t.id)?.let { linkSelfTransfer(it) } }
     }
 
     private suspend fun categorize(parsed: ParsedTransaction, text: String): Pair<String, Boolean> {
@@ -68,13 +100,88 @@ class TransactionRepository(private val db: AppDatabase) {
         return guess.category to guess.confident
     }
 
+    /**
+     * The same payment reported twice: by another source or sender (e.g. the bank and a UPI app),
+     * or the same text stored twice. Two different alerts from one sender for the same amount are kept.
+     */
+    private suspend fun findDuplicate(p: ParsedTransaction, accountId: Long?, timestamp: Long, source: String, sourceKey: String, text: String): Txn? {
+        val window = 30 * 60 * 1000L
+        return txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - window, timestamp + window)
+            .firstOrNull { c -> c.sourceKey != sourceKey && isSamePayment(c, accountId, source, sourceKey, text) }
+    }
+
+    private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
+        if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
+        val sameAccount = c.accountId == accountId || c.accountId == null || accountId == null
+        val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
+        return sameAccount && otherSender
+    }
+
+    /**
+     * Finds the user's own account for a message.
+     * - No number: the bank's only numbered account of that kind. With none numbered yet, the bank's
+     *   unnumbered account (e.g. a card whose alerts never show its number). With several, none,
+     *   since we can't tell which one it was (no catch-all "HDFC A/c" mixing them).
+     * - No bank (a UPI app's alert, e.g. SBI Pay about an HDFC account): the one account with that
+     *   number, else none.
+     */
     private suspend fun accountFor(p: ParsedTransaction): Account? {
         if (p.bank == null && p.accountLast4 == null) return null
         val kind = if (p.accountKind == AccountKind.CREDIT_CARD) AccountKinds.CREDIT_CARD else AccountKinds.BANK
-        return getOrCreateAccount(p.bank.orEmpty(), p.accountLast4.orEmpty(), kind, null)
+        val last4 = p.accountLast4 ?: run {
+            val bankName = p.bank!!
+            val numbered = accounts.findNumbered(bankName, kind)
+            return when (numbered.size) {
+                0 -> getOrCreateAccount(bankName, "", kind, null)
+                1 -> numbered.single()
+                else -> null
+            }
+        }
+        val bank = p.bank ?: return accounts.findByLast4(last4, kind).singleOrNull()
+        return getOrCreateAccount(bank, last4, kind, null)
+    }
+
+    /**
+     * One-time clean-up after the parser fixes: re-reads every stored SMS, re-assigns its account and
+     * direction, drops non-transactions and duplicates, and removes auto-created accounts left empty.
+     * Manual and CSV-imported entries, and accounts the user renamed, are kept.
+     */
+    suspend fun repairSmsTransactions(): Int = db.withTransaction {
+        var changed = 0
+        txns.clearAccounts(Sources.SMS)
+        for (a in accounts.getEmpty()) {
+            if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
+        }
+        val parsed = txns.getBySource(Sources.SMS).map { t ->
+            t to t.rawText.takeIf { it.isNotBlank() }?.let { TransactionParser.parse(it, senderOf(t.sourceKey)) }
+        }
+        // Alerts that name the bank first, so UPI-app alerts can find the account they refer to.
+        val ordered = parsed.filter { it.second?.bank != null } + parsed.filter { it.second?.bank == null }
+        val kept = mutableListOf<Txn>()
+        for ((t, p) in ordered) {
+            if (t.rawText.isBlank()) continue
+            if (p == null) { txns.delete(t.id); changed++; continue }
+            val account = accountFor(p)
+            val dup = kept.any { k ->
+                k.amountPaise == p.amountPaise && k.isIncome == (p.type == TxnType.CREDIT) &&
+                    kotlin.math.abs(k.timestamp - t.timestamp) <= 30 * 60 * 1000L &&
+                    isSamePayment(k, account?.id, Sources.SMS, t.sourceKey, t.rawText)
+            }
+            if (dup) { txns.delete(t.id); changed++; continue }
+            var updated = t.copy(accountId = account?.id, isIncome = p.type == TxnType.CREDIT, mode = p.mode.name)
+            if (p.isInvestment && t.category != "Investments") updated = updated.copy(category = "Investments", needsReview = false)
+            if (updated != t) { txns.update(updated); changed++ }
+            kept += updated
+        }
+        for (k in kept) txns.get(k.id)?.let { linkSelfTransfer(it) }
+        for (a in accounts.getEmpty()) {
+            if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
+        }
+        changed
     }
 
     suspend fun getOrCreateAccount(bank: String, last4: String, kind: String, name: String?): Account {
+        accounts.findAlias(bank, last4, kind)?.let { alias -> accounts.get(alias.accountId)?.let { return it } }
         accounts.find(bank, last4, kind)?.let { return it }
         val label = name?.takeIf { it.isNotBlank() } ?: defaultAccountName(bank, last4, kind)
         accounts.insert(Account(name = label, bank = bank, last4 = last4, kind = kind))
@@ -83,7 +190,24 @@ class TransactionRepository(private val db: AppDatabase) {
 
     suspend fun cashAccount(): Account = accounts.cash() ?: getOrCreateAccount("", "", AccountKinds.CASH, "Cash")
 
-    suspend fun renameAccount(account: Account, name: String) = accounts.update(account.copy(name = name))
+    suspend fun renameAccount(account: Account, name: String) {
+        val fresh = accounts.get(account.id) ?: return
+        accounts.update(fresh.copy(name = name))
+    }
+
+    /**
+     * Moves every transaction from [from] to [into], deletes [from], and remembers the mapping
+     * so future messages for [from]'s bank + number also go to [into].
+     */
+    suspend fun mergeAccounts(from: Account, into: Account) {
+        if (from.id == into.id) return
+        db.withTransaction {
+            txns.moveAccount(from.id, into.id)
+            accounts.repointAliases(from.id, into.id)
+            accounts.upsertAlias(AccountAlias(from.bank, from.last4, from.kind, into.id))
+            accounts.delete(from.id)
+        }
+    }
 
     suspend fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) {
         txns.insert(
@@ -172,6 +296,16 @@ class TransactionRepository(private val db: AppDatabase) {
     }
 
     companion object {
+        private const val DAY = 24 * 60 * 60 * 1000L
+        private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
+
+        /** Lowercase letters and digits only, so invisible spacing differences don't matter. */
+        fun normalizeText(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+        /** The SMS sender from a key like "sms:AD-HDFCBK-S:123:456", or null. */
+        fun senderOf(sourceKey: String): String? =
+            if (sourceKey.startsWith("sms:")) sourceKey.removePrefix("sms:").substringBeforeLast(":").substringBeforeLast(":") else null
+
         fun defaultAccountName(bank: String, last4: String, kind: String): String {
             val what = when (kind) {
                 AccountKinds.CREDIT_CARD -> "Card"
