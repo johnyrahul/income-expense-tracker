@@ -123,4 +123,80 @@ class AccountDetectionTest {
         val t = parse("Rs.150 debited from a/c 189 on 01-12-26 to VPA abc@okicici", "AD-ICICIB")
         assertNull(t.accountLast4)
     }
+
+    @Test fun federalSpendTakesNumberFromSmsBlockCode() {
+        val t = parse(
+            "Rs 600.76 spent@ DISTRICT M on 06NOV26 20:09 Bal Rs 2553.24 Ref 123456789012. Not you? Call 18004251199/ SMS NO 2662 to 9895088888 -Federal Bank",
+            "AX-FEDBNK-S",
+        )
+        assertEquals("2662", t.accountLast4)
+        assertEquals("Federal", t.bank)
+        assertEquals(60076L, t.amountPaise)
+    }
+
+    @Test fun yesBankCardPaymentEnding() {
+        val t = parse(
+            "Dear Cardmember, payment of Rs.74,790.31 is received towards your YES BANK Credit Card ending 1662. It will reflect in your Credit Card within 1-2 working days",
+            "VA-YESBNK-S",
+        )
+        assertEquals("1662", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertTrue(t.isCardBillPayment)
+    }
+
+    @Test fun yesBankAutopayFromYesbakSender() {
+        val t = parse(
+            "Your RuPay Credit Card has been successfully debited with Rs.89.00 on 15/11/2026 towards Google UPI AutoPay, ab12cd@pingpay.-Yes Bank",
+            "JX-YESBAK-S",
+        )
+        assertEquals("Yes Bank", t.bank)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+    }
+
+    @Test fun payerVpaDoesNotDecideBank() {
+        val t = parse(
+            "INR 2.00 credited to your DCB Bank a/c 3643 from UPI ID goog-payments@axisbank. UPI ref. 123456789012. Available balance INR 2002.36.",
+            "AD-DCBANK-T",
+        )
+        assertEquals("DCB Bank", t.bank)
+        assertEquals("3643", t.accountLast4)
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals("DCB Bank", Banks.detect(null, "INR 2.00 credited to your DCB Bank a/c 3643 from UPI ID goog-payments@axisbank."))
+    }
+
+    @Test fun dcbAlertAccountNo() {
+        val t = parse(
+            "DCB Bank Alert - A/c no. *3643 is credited by INR 2329. Avail Bal is INR 6533.70 on 17-nov-2026 04:21 AM. View on Mobile Banking at https://a.dcbbk.in/abc",
+            "JD-DCBANK-S",
+        )
+        assertEquals("DCB Bank", t.bank)
+        assertEquals("3643", t.accountLast4)
+        assertEquals(232900L, t.amountPaise)
+    }
+
+    @Test fun iciciThreeDigitMaskKept() {
+        val t = parse(
+            "ICICI Bank Acct XX189 debited for Rs 10.00 on 21-Oct-26; SHOP credited. UPI:123456789012. Call 18002662 for dispute. SMS BLOCK 189 to 9215676766.",
+            "AD-ICICIT-S",
+        )
+        assertEquals("189", t.accountLast4)
+    }
+
+    @Test fun scapiaAddOnSpendIsCreditCard() {
+        val t = parse(
+            "₹150.00 spent by Priya at CAFE using their add-on Scapia Federal Credit Card. View more details on the Scapia app - Federal Bank",
+            "VM-FEDSCP-S",
+        )
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Federal", t.bank)
+    }
+
+    @Test fun rewardsNoticeIsIgnored() {
+        assertNull(
+            TransactionParser.parse(
+                "Your txn of ₹2,618.00 at SHOP on your Scapia Federal RuPay credit card earned you 5% rewards! Not you? Call 18001234567. - Federal Bank",
+                "TX-FEDSCP-S",
+            ),
+        )
+    }
 }

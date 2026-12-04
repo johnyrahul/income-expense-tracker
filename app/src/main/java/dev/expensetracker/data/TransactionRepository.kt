@@ -55,38 +55,41 @@ class TransactionRepository(private val db: AppDatabase) {
                     rawText = text,
                 ),
             )
-            if (id > 0) txns.get(id)?.let { linkSavingsTransfer(it) }
+            if (id > 0) txns.get(id)?.let { linkSelfTransfer(it) }
             id > 0
         }
     }
 
     /**
-     * Money moved into one of the user's savings accounts is a transfer: marks the deposit and the
-     * matching debit (same amount, within 3 days, another account) as Self Transfer.
+     * Money moved between the user's own accounts is a transfer, not income or spending: marks the
+     * debit and the matching credit (same amount, another of the user's accounts) as Self Transfer.
+     * Deposits into a savings account match within 3 days; other transfers must be bank transfers
+     * (UPI/IMPS/NEFT/RTGS) within 2 hours, so unrelated same-amount payments aren't paired.
      */
-    private suspend fun linkSavingsTransfer(t: Txn) {
-        val window = 3 * DAY
-        val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - window, t.timestamp + window)
-            .filter { it.accountId != t.accountId && it.category != Categorizer.SELF_TRANSFER }
-        val deposit: Txn
-        val debit: Txn?
-        if (t.isIncome) {
-            if (t.accountId == null || accounts.get(t.accountId)?.isSavings != true) return
-            deposit = t
-            debit = near.minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) }
-        } else {
-            val savingsIds = accounts.getAll().filter { it.isSavings }.map { it.id }.toSet()
-            deposit = near.filter { it.accountId in savingsIds }.minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) } ?: return
-            debit = t
-        }
-        txns.update(deposit.copy(category = Categorizer.SELF_TRANSFER, needsReview = false))
-        debit?.let { txns.update(it.copy(category = Categorizer.SELF_TRANSFER, needsReview = false)) }
+    private suspend fun linkSelfTransfer(t: Txn) {
+        if (t.accountId == null || t.category in Categorizer.NON_SPEND_CATEGORIES) return
+        val savingsIds = accounts.getAll().filter { it.isSavings }.map { it.id }.toSet()
+        val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
+            .filter { it.accountId != null && it.accountId != t.accountId && it.category !in Categorizer.NON_SPEND_CATEGORIES }
+        val match = near.filter { other ->
+            val credit = if (t.isIncome) t else other
+            val gap = kotlin.math.abs(other.timestamp - t.timestamp)
+            if (credit.accountId in savingsIds) {
+                true
+            } else {
+                gap <= 2 * 60 * 60 * 1000L && t.mode in TRANSFER_MODES && other.mode in TRANSFER_MODES
+            }
+        }.minByOrNull { kotlin.math.abs(it.timestamp - t.timestamp) }
+        val isSavingsDeposit = t.isIncome && t.accountId in savingsIds
+        if (match == null && !isSavingsDeposit) return
+        txns.update(t.copy(category = Categorizer.SELF_TRANSFER, needsReview = false))
+        match?.let { txns.update(it.copy(category = Categorizer.SELF_TRANSFER, needsReview = false)) }
     }
 
     suspend fun setSavings(account: Account, savings: Boolean) = db.withTransaction {
         val fresh = accounts.get(account.id) ?: return@withTransaction
         accounts.update(fresh.copy(isSavings = savings))
-        if (savings) txns.getIncomeOn(account.id).forEach { linkSavingsTransfer(it) }
+        if (savings) txns.getIncomeOn(account.id).forEach { t -> txns.get(t.id)?.let { linkSelfTransfer(it) } }
     }
 
     private suspend fun categorize(parsed: ParsedTransaction, text: String): Pair<String, Boolean> {
@@ -116,14 +119,23 @@ class TransactionRepository(private val db: AppDatabase) {
 
     /**
      * Finds the user's own account for a message.
-     * - No number: the bank's only numbered account of that kind, else none (no catch-all "HDFC A/c").
+     * - No number: the bank's only numbered account of that kind. With none numbered yet, the bank's
+     *   unnumbered account (e.g. a card whose alerts never show its number). With several, none,
+     *   since we can't tell which one it was (no catch-all "HDFC A/c" mixing them).
      * - No bank (a UPI app's alert, e.g. SBI Pay about an HDFC account): the one account with that
      *   number, else none.
      */
     private suspend fun accountFor(p: ParsedTransaction): Account? {
         if (p.bank == null && p.accountLast4 == null) return null
         val kind = if (p.accountKind == AccountKind.CREDIT_CARD) AccountKinds.CREDIT_CARD else AccountKinds.BANK
-        val last4 = p.accountLast4 ?: return accounts.findNumbered(p.bank!!, kind).singleOrNull()
+        val last4 = p.accountLast4 ?: run {
+            val numbered = accounts.findNumbered(p.bank!!, kind)
+            return when (numbered.size) {
+                0 -> getOrCreateAccount(p.bank, "", kind, null)
+                1 -> numbered.single()
+                else -> null
+            }
+        }
         val bank = p.bank ?: return accounts.findByLast4(last4, kind).singleOrNull()
         return getOrCreateAccount(bank, last4, kind, null)
     }
@@ -160,6 +172,7 @@ class TransactionRepository(private val db: AppDatabase) {
             if (updated != t) { txns.update(updated); changed++ }
             kept += updated
         }
+        for (k in kept) txns.get(k.id)?.let { linkSelfTransfer(it) }
         for (a in accounts.getEmpty()) {
             if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
         }
@@ -283,6 +296,7 @@ class TransactionRepository(private val db: AppDatabase) {
 
     companion object {
         private const val DAY = 24 * 60 * 60 * 1000L
+        private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
 
         /** Lowercase letters and digits only, so invisible spacing differences don't matter. */
         fun normalizeText(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }

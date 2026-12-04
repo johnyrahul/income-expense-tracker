@@ -18,6 +18,7 @@ object TransactionParser {
         Regex("""\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b""", RegexOption.IGNORE_CASE),
         Regex("""\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)""", RegexOption.IGNORE_CASE),
         Regex("""\b(declined|failed|unsuccessful|reversed? request)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bearned you\b.{0,40}\brewards?\b""", RegexOption.IGNORE_CASE),
         Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(loan|card) application\b|\bapplication (no|number|id|ref)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bbill (generated|statement)\b|\bstatement (is|has been) generated\b""", RegexOption.IGNORE_CASE),
@@ -50,6 +51,9 @@ object TransactionParser {
     )
     // A masked number ("XX567", "**1234"); ICICI masks all but the last 3 digits.
     private val ACCOUNT_FALLBACK = Regex("""(?<![A-Za-z0-9])[xX*]{2,}(\d{3,6})(?![\d/])""")
+
+    // "Not you? SMS NO 2662 to ..." / "SMS BLKCC 1662 to ...": the block code is the account/card number.
+    private val SMS_BLOCK_NUMBER = Regex("""\bsms\s+(?:no|block|blkcc|blkdc|blk)\s+(\d{3,4})\s+to\b""", RegexOption.IGNORE_CASE)
 
     /** Mutual fund / SIP confirmations: an investment, not tied to a bank account in the message. */
     private val MUTUAL_FUND = Regex("""\bsip\b.{0,40}\b(purchase|instal+ment)|\bfolio\b|\bmutual fund\b|\bunits allotted\b""", RegexOption.IGNORE_CASE)
@@ -156,7 +160,8 @@ object TransactionParser {
 
     private fun findAccountNumber(text: String): String? {
         ACCOUNT.find(text)?.let { m -> return (m.groups[1] ?: m.groups[2])!!.value.takeLast(4) }
-        return ACCOUNT_FALLBACK.find(text)?.groupValues?.get(1)?.takeLast(4)
+        ACCOUNT_FALLBACK.find(text)?.let { return it.groupValues[1].takeLast(4) }
+        return SMS_BLOCK_NUMBER.find(text)?.groupValues?.get(1)
     }
 
     private fun accountKind(text: String, type: TxnType, isBillPayment: Boolean): AccountKind = when {
