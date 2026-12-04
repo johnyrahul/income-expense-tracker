@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
+import dev.expensetracker.data.Ownership
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -118,6 +119,28 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             Section("Accounts and cards")
             val unreviewed by vm.unreviewedAccounts.collectAsStateWithLifecycle()
             Hint("Accounts and cards are found automatically from your alerts. Mark which ones are yours, rename them, or merge duplicates.")
+            val mine = accounts.filter { it.ownership == Ownership.MINE }
+            listOf(
+                "Bank accounts" to mine.filter { it.kind == AccountKinds.BANK },
+                "Credit cards" to mine.filter { it.kind == AccountKinds.CREDIT_CARD },
+                "FASTag and wallets" to mine.filter { it.kind == AccountKinds.WALLET },
+                "Cash" to mine.filter { it.kind == AccountKinds.CASH },
+            ).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("$title (${list.size})", style = MaterialTheme.typography.titleSmall)
+                        list.forEach { a ->
+                            Text(
+                                a.name + if (a.isSavings) " · savings" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+            if (mine.none { it.kind != AccountKinds.CASH }) {
+                Hint("You haven't marked any accounts or cards as yours yet.")
+            }
             OutlinedButton(onClick = onAccounts) {
                 Text(if (unreviewed > 0) "Review accounts ($unreviewed to confirm)" else "Manage accounts (${accounts.size})")
             }

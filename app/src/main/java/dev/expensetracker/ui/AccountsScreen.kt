@@ -63,10 +63,12 @@ fun AccountsScreen(vm: MainViewModel, onBack: () -> Unit) {
         val toConfirm = accounts.filter { it.ownership == Ownership.UNKNOWN && it.kind != AccountKinds.CASH }
         val rest = accounts.filter { it !in toConfirm }
         val groups = listOf(
-            "To confirm" to toConfirm,
-            "Bank accounts" to rest.filter { it.kind == AccountKinds.BANK && it.ownership != Ownership.NOT_MINE },
-            "Credit cards" to rest.filter { it.kind == AccountKinds.CREDIT_CARD && it.ownership != Ownership.NOT_MINE },
-            "FASTag and wallets" to rest.filter { it.kind == AccountKinds.WALLET && it.ownership != Ownership.NOT_MINE },
+            "To confirm: bank accounts" to toConfirm.filter { it.kind == AccountKinds.BANK },
+            "To confirm: credit cards" to toConfirm.filter { it.kind == AccountKinds.CREDIT_CARD },
+            "To confirm: FASTag and wallets" to toConfirm.filter { it.kind != AccountKinds.BANK && it.kind != AccountKinds.CREDIT_CARD },
+            "Your bank accounts" to rest.filter { it.kind == AccountKinds.BANK && it.ownership != Ownership.NOT_MINE },
+            "Your credit cards" to rest.filter { it.kind == AccountKinds.CREDIT_CARD && it.ownership != Ownership.NOT_MINE },
+            "Your FASTag and wallets" to rest.filter { it.kind == AccountKinds.WALLET && it.ownership != Ownership.NOT_MINE },
             "Cash" to rest.filter { it.kind == AccountKinds.CASH },
             "Not mine (ignored)" to rest.filter { it.ownership == Ownership.NOT_MINE },
         ).filter { it.second.isNotEmpty() }
