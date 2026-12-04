@@ -1,9 +1,39 @@
 # Income Expense Tracker
 
-An Android app that tracks monthly income and expenses from bank SMS and email alerts.
-All processing happens on the phone: no server, no cloud sync, and the app does not request internet access.
+An Android app that tracks monthly income and expenses from bank SMS and Gmail alerts.
+All processing happens on the phone: no server, no cloud sync. The only network connection
+is to `imap.gmail.com`, and only if you connect Gmail.
 
-> Status: project skeleton and build pipeline. Features are being designed.
+## Features
+
+- **Bank SMS import**: reads debit/credit/UPI/card alerts from your SMS inbox (last 6 months on the
+  first scan) and picks up new ones as they arrive. Messages from personal phone numbers, OTPs,
+  bill reminders, offers and failed transactions are ignored.
+- **Gmail import**: connects to Gmail read-only with an [app password](https://myaccount.google.com/apppasswords)
+  and checks for alert emails every 6 hours. The same payment reported by SMS and email is counted once.
+- **Multiple accounts and credit cards**: created automatically from the bank and last digits in each alert.
+  Rename them in Settings and filter the summary by account.
+- **Auto-categories with you in the loop**: transactions are categorized by merchant. When the app isn't
+  sure (unknown merchant, UPI to a person), it flags the transaction for review. Confirm or fix it, tick
+  "Same for this merchant", and future payments to that merchant are categorized without asking.
+- **Credit card bills aren't double counted**: card bill payments and self transfers are shown but left
+  out of income and spending totals.
+- **Monthly summary**: income, spending, net, spending by category, and every transaction by day.
+  Tap one to see full details and the original message.
+- **Manual entries + daily cash reminder**: a notification every evening (default 9 PM, configurable)
+  asks about cash spends and opens the add screen.
+- **CSV export/import**: back up everything to a CSV file, or move it to another phone. Re-importing
+  the same file doesn't create duplicates.
+
+## Project layout
+
+| Module | What it does |
+| --- | --- |
+| `parser/` | Pure Kotlin, no Android: SMS/email parser, bank detection, categorizer, CSV format. Unit tested. |
+| `app/` | The Android app: Room database, SMS/Gmail importers, WorkManager jobs, Compose UI. |
+
+To improve parsing for a bank, add the message to `parser/src/test/.../TransactionParserTest.kt`
+and adjust `TransactionParser.kt` until it passes.
 
 ## Tech stack
 
@@ -14,7 +44,9 @@ All processing happens on the phone: no server, no cloud sync, and the app does 
 | Storage | Room (SQLite) | Local, typed queries, works well with Kotlin Flows |
 | Build | Gradle 8.11, AGP 8.7, version catalog (`gradle/libs.versions.toml`) | |
 | Min Android | 8.0 (API 26), targets API 35 | Covers nearly all phones in use today |
-| CI | GitHub Actions | Builds and tests every push, produces an installable APK |
+| Background work | WorkManager | Gmail sync and the daily reminder survive restarts |
+| Email | JavaMail for Android (IMAP) | Read-only Gmail access from the phone, no server |
+| CI | GitHub Actions | Tests, builds an APK, and smoke-tests it on an emulator with sample bank SMS |
 
 Amounts are stored as whole paise (`Long`) to avoid rounding errors.
 
@@ -67,3 +99,14 @@ Requires JDK 17 and the Android SDK (Android Studio installs both).
 ```
 
 Or open the folder in Android Studio and press Run with the phone connected.
+
+## First run on your phone
+
+1. Open **Settings** (gear icon) > **Allow SMS access**. The app scans the last 6 months of bank SMS.
+2. Optional: connect Gmail. Create an app password at https://myaccount.google.com/apppasswords
+   (needs 2-Step Verification), enter your Gmail address and the 16-letter password.
+3. Allow notifications when asked, for the daily cash reminder.
+4. Back on the home screen, review anything flagged "Review".
+
+To test parsing without waiting for real alerts, on an emulator run
+`adb emu sms send VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678"`.

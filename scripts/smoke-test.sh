@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Installs the debug APK on a running emulator, feeds it sample bank SMS, opens every screen
+# and fails if the app crashes. Screenshots go to smoke/ for inspection.
+set -euo pipefail
+APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
+PKG=dev.expensetracker
+mkdir -p smoke
+
+adb install -r -g "$APK"
+adb logcat -c
+
+# Sample bank SMS delivered through the emulator's modem (arrive like real SMS).
+send_sms() {
+  # Alphanumeric senders like real bank headers; fall back to a short code if the emulator refuses.
+  adb emu sms send "$1" "$2" | grep -q OK || adb emu sms send 57575 "$2" || true
+  sleep 1
+}
+send_sms VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678 Not You? Call 18002586161"
+send_sms AD-HDFCBK "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
+send_sms VK-SBIUPI "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
+send_sms AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+sleep 5
+
+shot() { adb exec-out screencap -p > "smoke/$1.png"; }
+alive() {
+  if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep -q "Process: $PKG"; then
+    echo "App crashed during: $1"; adb logcat -d | grep -A 40 "FATAL EXCEPTION" | head -80; exit 1
+  fi
+}
+
+adb shell am start -W -n "$PKG/.MainActivity"
+sleep 6; shot 1-summary; alive "launch"
+
+# Settings screen (top-right gear): tap by content description via uiautomator.
+tap_desc() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  local bounds
+  bounds=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  if [ -z "$bounds" ]; then echo "Could not find '$1' on screen"; return 1; fi
+  read -r x1 y1 x2 y2 <<<"$bounds"
+  adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
+  sleep 3
+}
+
+tap_desc "Settings"; shot 2-settings; alive "settings"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tap_desc "Add"; shot 3-add; alive "add"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
+if tap_desc "Next month"; then sleep 1; fi
+# Open the review queue if the banner is there, then a transaction.
+if tap_desc "1 transaction needs your review" || tap_desc "2 transactions need your review" || tap_desc "3 transactions need your review"; then
+  shot 5-review; alive "review"
+  tap_desc "Details" && { shot 6-detail; alive "detail"; }
+fi
+# Fire the cash reminder notification path.
+adb shell am start -n "$PKG/.MainActivity" --ez add_cash true; sleep 3; shot 7-add-from-reminder; alive "reminder intent"
+
+adb shell dumpsys activity processes | grep -q "$PKG" || { echo "App process not running at the end"; exit 1; }
+echo "Smoke test passed"
