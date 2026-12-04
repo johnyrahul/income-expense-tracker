@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "IncomeExpenseTracker"
 include(":app")
+include(":parser")

@@ -1,0 +1,118 @@
+package dev.expensetracker.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.expensetracker.data.TxnWithAccount
+
+/** The human-in-the-loop queue: transactions whose category was a guess. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit) {
+    val items by vm.needsReview.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Needs review (${items.size})") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+    ) { padding ->
+        if (items.isEmpty()) {
+            Text("All caught up. Nothing to review.", modifier = Modifier.padding(padding).padding(16.dp))
+            return@Scaffold
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                Text(
+                    "Pick the right category. \"Same for this merchant\" remembers it, so future payments to them won't ask again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp, 8.dp),
+                )
+            }
+            items(items, key = { it.txn.id }) { ReviewCard(it, vm, onOpen) }
+        }
+    }
+}
+
+@Composable
+private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -> Unit) {
+    val t = item.txn
+    var category by remember(t.id) { mutableStateOf(t.category) }
+    var rememberIt by remember(t.id) { mutableStateOf(t.merchant.isNotBlank()) }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        t.merchant.ifBlank { "Unknown payee" },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        listOfNotNull(formatDateTime(t.timestamp), item.account?.name).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    (if (t.isIncome) "+" else "−") + formatPaise(t.amountPaise),
+                    fontWeight = FontWeight.SemiBold,
+                    color = amountColor(t.isIncome),
+                )
+            }
+            Picker(
+                label = "Category",
+                selected = category,
+                options = categoriesFor(t.isIncome, t.category),
+                display = { it },
+                onSelect = { category = it },
+            )
+            if (t.merchant.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = rememberIt, onCheckedChange = { rememberIt = it })
+                    Text("Same for this merchant", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onOpen(t.id) }) { Text("Details") }
+                Row(Modifier.weight(1f)) {}
+                FilledTonalButton(onClick = { vm.setCategory(t.id, category, rememberIt) }) { Text("Confirm") }
+            }
+        }
+    }
+}

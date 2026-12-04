@@ -1,0 +1,176 @@
+package dev.expensetracker.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.expensetracker.ExpenseTrackerApp
+import dev.expensetracker.data.Account
+import dev.expensetracker.data.Txn
+import dev.expensetracker.data.TxnWithAccount
+import dev.expensetracker.parser.Categorizer
+import dev.expensetracker.parser.CsvCodec
+import dev.expensetracker.reminder.CashReminder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.YearMonth
+
+data class CategoryTotal(val category: String, val totalPaise: Long)
+
+data class MonthSummary(
+    val month: YearMonth,
+    val incomePaise: Long = 0,
+    val expensePaise: Long = 0,
+    val byCategory: List<CategoryTotal> = emptyList(),
+    val transactions: List<TxnWithAccount> = emptyList(),
+) {
+    val netPaise get() = incomePaise - expensePaise
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as ExpenseTrackerApp
+    private val repo = app.repository
+    val settings = app.settings
+
+    private val _month = MutableStateFlow(YearMonth.now())
+    val month: StateFlow<YearMonth> = _month.asStateFlow()
+
+    /** null = all accounts. */
+    private val _accountFilter = MutableStateFlow<Long?>(null)
+    val accountFilter: StateFlow<Long?> = _accountFilter.asStateFlow()
+
+    val accounts: StateFlow<List<Account>> = repo.allAccounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val reviewCount: StateFlow<Int> = repo.needsReviewCount.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val needsReview: StateFlow<List<TxnWithAccount>> = repo.needsReview.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val summary: StateFlow<MonthSummary> = combine(
+        _month.flatMapLatest { m -> repo.month(m) },
+        _month,
+        _accountFilter,
+    ) { list, m, accountId ->
+        val filtered = if (accountId == null) list else list.filter { it.txn.accountId == accountId }
+        // Card bill payments and self transfers move money between your own accounts: not income or spend.
+        val counted = filtered.filter { it.txn.category !in Categorizer.NON_SPEND_CATEGORIES }
+        MonthSummary(
+            month = m,
+            incomePaise = counted.filter { it.txn.isIncome }.sumOf { it.txn.amountPaise },
+            expensePaise = counted.filter { !it.txn.isIncome }.sumOf { it.txn.amountPaise },
+            byCategory = counted.filter { !it.txn.isIncome }
+                .groupBy { it.txn.category }
+                .map { (c, items) -> CategoryTotal(c, items.sumOf { it.txn.amountPaise }) }
+                .sortedByDescending { it.totalPaise },
+            transactions = filtered,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MonthSummary(YearMonth.now()))
+
+    private val _message = MutableStateFlow<String?>(null)
+    /** One-off status text shown in a snackbar. */
+    val message: StateFlow<String?> = _message.asStateFlow()
+    fun messageShown() { _message.value = null }
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    fun previousMonth() { _month.value = _month.value.minusMonths(1) }
+    fun nextMonth() { if (_month.value < YearMonth.now()) _month.value = _month.value.plusMonths(1) }
+    fun setAccountFilter(id: Long?) { _accountFilter.value = id }
+
+    fun observe(id: Long) = repo.observe(id)
+
+    fun setCategory(id: Long, category: String, remember: Boolean) = viewModelScope.launch {
+        repo.setCategory(id, category, remember)
+    }
+
+    fun saveNote(txn: Txn, note: String) = viewModelScope.launch { repo.update(txn.copy(note = note)) }
+    fun delete(id: Long) = viewModelScope.launch { repo.delete(id) }
+    fun renameAccount(account: Account, name: String) = viewModelScope.launch { repo.renameAccount(account, name) }
+
+    fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) =
+        viewModelScope.launch { repo.addManual(amountPaise, isIncome, category, merchant, note, accountId, timestamp) }
+
+    fun scanSms() = runBusy {
+        val added = app.smsImporter.scanInbox()
+        _message.value = if (added == 0) "No new bank SMS found" else "Added $added transactions from SMS"
+    }
+
+    fun hasSmsPermission() = app.smsImporter.hasPermission()
+
+    fun saveGmail(address: String, appPassword: String, onResult: (Boolean) -> Unit) = runBusy {
+        val cleanPassword = appPassword.replace(" ", "")
+        val error = withContext(Dispatchers.IO) { app.gmailImporter.testLogin(address.trim(), cleanPassword) }
+        if (error != null) {
+            _message.value = error
+            onResult(false)
+        } else {
+            settings.gmailAddress = address.trim()
+            settings.gmailAppPassword = cleanPassword
+            _message.value = "Gmail connected. Fetching alerts…"
+            onResult(true)
+            syncGmailInternal()
+        }
+    }
+
+    fun disconnectGmail() {
+        settings.gmailAddress = ""
+        settings.gmailAppPassword = ""
+        _message.value = "Gmail disconnected"
+    }
+
+    fun syncGmail() = runBusy { syncGmailInternal() }
+
+    private suspend fun syncGmailInternal() {
+        val r = withContext(Dispatchers.IO) { app.gmailImporter.sync() }
+        _message.value = r.error ?: "Checked ${r.scanned} emails, added ${r.added} transactions"
+    }
+
+    fun setReminder(enabled: Boolean, minuteOfDay: Int) {
+        settings.reminderEnabled = enabled
+        settings.reminderMinuteOfDay = minuteOfDay
+        CashReminder.schedule(app)
+    }
+
+    fun exportCsv(uri: Uri) = runBusy {
+        val records = repo.exportRecords()
+        withContext(Dispatchers.IO) {
+            app.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter(Charsets.UTF_8).use { w ->
+                CsvCodec.write(records, w)
+            }
+        }
+        _message.value = "Exported ${records.size} transactions"
+    }
+
+    fun importCsv(uri: Uri) = runBusy {
+        val text = withContext(Dispatchers.IO) {
+            app.contentResolver.openInputStream(uri)!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+        val parsed = CsvCodec.read(text)
+        val added = repo.importRecords(parsed.records)
+        val skipped = parsed.records.size - added
+        _message.value = buildString {
+            append("Imported $added transactions")
+            if (skipped > 0) append(", $skipped already present")
+            if (parsed.errors.isNotEmpty()) append(". ${parsed.errors.size} rows had errors: ${parsed.errors.first()}")
+        }
+    }
+
+    private fun runBusy(block: suspend () -> Unit) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            block()
+        } catch (e: Exception) {
+            _message.value = "Failed: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            _busy.value = false
+        }
+    }
+}
