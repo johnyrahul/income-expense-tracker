@@ -68,6 +68,13 @@ wait_for() {
   adb logcat -d | grep -E -A 40 "FATAL EXCEPTION|AndroidRuntime" | head -120 || true
   adb logcat -d -s ExpenseTracker:* ExpenseTracker.Gmail:* | tail -40 || true
   adb shell dumpsys activity top | grep -E "ACTIVITY|mResumed" | head -5 || true
+  local pid
+  pid=$(adb shell pidof dev.expensetracker | tr -d '\r')
+  echo "--- app CPU ---"; adb shell top -b -n 1 -p "$pid" | tail -3 || true
+  echo "--- main thread stack ---"
+  adb root >/dev/null 2>&1 || true; sleep 2
+  adb shell kill -3 "$pid" || true; sleep 3
+  adb shell 'cat $(ls -t /data/anr/* 2>/dev/null | head -1)' 2>/dev/null | sed -n '/^"main"/,/^$/p' | head -60 || true
   adb logcat -d | grep -E " $(adb shell pidof dev.expensetracker | tr -d '\r') .* [EW] " | tail -40 || true
   exit 1
 }
