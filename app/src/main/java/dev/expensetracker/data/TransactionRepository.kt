@@ -24,6 +24,8 @@ class TransactionRepository(private val db: AppDatabase) {
     fun month(month: YearMonth) = txns.observeBetween(month.startMillis(), month.plusMonths(1).startMillis())
     fun observe(id: Long) = txns.observe(id)
 
+    suspend fun messageAlreadyImported(sourceKey: String) = txns.existsSourceKey(sourceKey)
+
     /**
      * Parses a bank SMS/email and stores it. Returns true when a new transaction was added.
      * Skips non-transactions, messages seen before, and the same payment reported by both SMS and email.

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,6 +38,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
@@ -133,45 +132,42 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
 
 @Composable
 private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.content.Context) {
-    var address by remember { mutableStateOf(vm.settings.gmailAddress) }
-    var password by remember { mutableStateOf("") }
-    var connected by remember { mutableStateOf(vm.settings.gmailConfigured) }
-    if (connected && vm.settings.gmailConfigured) {
-        Text("Connected as ${vm.settings.gmailAddress}")
-        val status = vm.settings.lastEmailStatus
-        if (status.isNotBlank()) Hint("Last check: $status")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
-            TextButton(onClick = { vm.disconnectGmail(); connected = false }) { Text("Disconnect") }
+    val gmail by vm.gmail.collectAsStateWithLifecycle()
+    val pending by vm.signInIntent.collectAsStateWithLifecycle()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        vm.onSignInResult(result.data)
+    }
+    LaunchedEffect(pending) {
+        pending?.let {
+            vm.signInLaunched()
+            launcher.launch(IntentSenderRequest.Builder(it.intentSender).build())
         }
+    }
+
+    if (gmail.email.isNotBlank()) {
+        Text("Connected as ${gmail.email}")
+        if (gmail.needsSignIn) {
+            Text(
+                "Google needs you to sign in again (this happens about once a week while the Cloud project is in Testing mode).",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = vm::startGmailSignIn, enabled = !busy) { Text("Sign in again") }
+        } else {
+            if (gmail.status.isNotBlank()) Hint("Last check: ${gmail.status}")
+            OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
+        }
+        TextButton(onClick = vm::disconnectGmail) { Text("Disconnect") }
         Hint("New alerts are also fetched automatically every few hours.")
     } else {
-        Hint("Your phone connects directly to Gmail (read-only) with an app password. Your normal Google password is never used or stored.")
-        Hint("1. Turn on 2-Step Verification for your Google account.\n2. Create an app password (name it \"Expense Tracker\").\n3. Paste the 16-letter password below.")
+        Hint("Sign in with Google to let the app read bank alert emails (read-only). Emails are downloaded and parsed on this phone only.")
+        Hint("Needs a Google Cloud project with the Gmail API enabled and an Android OAuth client for this app. See \"Gmail setup\" in the project README.")
+        Button(onClick = vm::startGmailSignIn, enabled = !busy) { Text("Sign in with Google") }
         TextButton(onClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
-        }) { Text("Open Google app passwords page") }
-        OutlinedTextField(
-            value = address,
-            onValueChange = { address = it },
-            label = { Text("Gmail address") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("App password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = { vm.saveGmail(address, password) { ok -> if (ok) { connected = true; password = "" } } },
-            enabled = !busy && address.contains("@") && password.replace(" ", "").length >= 16,
-        ) { Text("Connect Gmail") }
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/johnyrahul/income-expense-tracker#gmail-setup")),
+            )
+        }) { Text("Open setup guide") }
     }
 }
 

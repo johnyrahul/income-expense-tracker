@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         // Catch up on any SMS that arrived while the receiver couldn't run.
         val app = application as ExpenseTrackerApp
         lifecycleScope.launch { app.smsImporter.scanInbox() }
+        vm.refreshGmailState()
     }
 
     private fun handleIntent(intent: Intent?) {

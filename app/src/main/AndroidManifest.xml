@@ -4,7 +4,7 @@
     <!-- Read bank alerts from SMS, on the device only. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <!-- Used only to read bank alert emails from imap.gmail.com, if you set up Gmail. -->
+    <!-- Used only for Google sign-in and the Gmail API (read-only), if you connect Gmail. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Daily cash reminder. -->
