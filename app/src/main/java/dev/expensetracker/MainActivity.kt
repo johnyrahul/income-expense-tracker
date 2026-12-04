@@ -11,6 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun AppNav(nav: NavHostController, vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
@@ -85,7 +90,12 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
         }
     }
 
-    NavHost(navController = nav, startDestination = "summary") {
+    // Expose test tags as resource ids so the CI smoke test (uiautomator) can find elements.
+    NavHost(
+        navController = nav,
+        startDestination = "summary",
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+    ) {
         composable("summary") {
             SummaryScreen(
                 vm = vm,

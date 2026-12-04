@@ -42,7 +42,7 @@ sleep 6; shot 1-summary; alive "launch"
 tap_desc() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   local bounds
-  bounds=$( (adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/') || true)
+  bounds=$( (adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(content-desc|text|resource-id)=\"$1\"" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/') || true)
   if [ -z "$bounds" ]; then echo "Could not find '$1' on screen"; return 1; fi
   read -r x1 y1 x2 y2 <<<"$bounds"
   adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
@@ -51,7 +51,7 @@ tap_desc() {
 
 tap_desc "Settings"; shot 2-settings; alive "settings"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-tap_desc "Add"; shot 3-add; alive "add"
+tap_desc "add"; shot 3-add; alive "add"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi

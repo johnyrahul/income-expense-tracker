@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,7 +70,7 @@ fun SummaryScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onAdd, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Add") })
+            ExtendedFloatingActionButton(onClick = onAdd, modifier = Modifier.testTag("add"), icon = { Icon(Icons.Default.Add, null) }, text = { Text("Add") })
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
