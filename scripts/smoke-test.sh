@@ -49,10 +49,33 @@ tap_desc() {
   sleep 3
 }
 
-tap_desc "Settings"; shot 2-settings; alive "settings"
+screen_has() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml 2>/dev/null | grep -qF "$1"
+}
+# Wait until text appears (retrying), or fail.
+wait_for() {
+  for _ in $(seq 1 15); do screen_has "$1" && return 0; sleep 2; done
+  echo "Timed out waiting for '$1'"; shot timeout; exit 1
+}
+# Tap, then confirm the expected screen opened (retry once: the list may shift while SMS arrive).
+open_screen() {
+  tap_desc "$1" || true
+  if ! (for _ in 1 2 3; do screen_has "$2" && exit 0; sleep 2; done; exit 1); then
+    tap_desc "$1"; wait_for "$2"
+  fi
+}
+
+# All four sample SMS parsed: salary income and three expenses.
+wait_for "₹85,000"
+wait_for "₹1,824"
+
+open_screen "Settings" "Bank SMS"; shot 2-settings; alive "settings"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-tap_desc "add"; shot 3-add; alive "add"
+wait_for "Spending by category"
+open_screen "add" "Add transaction"; shot 3-add; alive "add"
 adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for "Spending by category"
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi
 # Open the review queue if the banner is there, then a transaction.
