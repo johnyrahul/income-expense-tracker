@@ -67,3 +67,46 @@ Requires JDK 17 and the Android SDK (Android Studio installs both).
 ```
 
 Or open the folder in Android Studio and press Run with the phone connected.
+
+## Release builds (for Google Play)
+
+Daily installs keep using the debug APK above. Release builds are signed with a separate
+**upload key** that is never committed; GitHub Actions reads it from repository secrets.
+A release APK can't install over a debug one (different key), so uninstall the debug app first
+if you want to try a release build on your phone.
+
+### One-time setup: create the upload key
+
+On your computer (needs a JDK; Android Studio ships one):
+
+```bash
+keytool -genkeypair -v -keystore expense-tracker-upload.jks \
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Pick a strong password and answer the name questions. Then:
+
+1. Back up `expense-tracker-upload.jks` and the password somewhere safe (a password manager).
+   Never commit it. With Play App Signing, a lost upload key can be reset through Play support,
+   but it is slow.
+2. Encode it: `base64 -w0 expense-tracker-upload.jks > key.txt` (on macOS: `base64 -i expense-tracker-upload.jks -o key.txt`).
+3. In GitHub, go to **Settings > Secrets and variables > Actions > New repository secret** and add:
+
+| Secret | Value |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | contents of `key.txt` |
+| `RELEASE_KEYSTORE_PASSWORD` | the keystore password |
+| `RELEASE_KEY_ALIAS` | `upload` |
+| `RELEASE_KEY_PASSWORD` | the key password (same as the keystore password unless you chose otherwise) |
+
+Delete `key.txt` afterwards.
+
+### Making a release build
+
+Open **Actions > Release build > Run workflow**, or push a tag such as `v0.2.0`.
+The run produces `expense-tracker-release` with a signed `.aab` (upload this to Play Console)
+and a signed `.apk`. The workflow fails on purpose if the secrets are missing or the APK
+ends up signed with the debug key.
+
+When you first upload to Play Console, accept **Play App Signing**: Google keeps the final
+app signing key and your key only proves uploads come from you.
