@@ -11,17 +11,29 @@ class AccountDetectionTest {
     private fun parse(text: String, sender: String? = null) =
         requireNotNull(TransactionParser.parse(text, sender)) { "Expected a transaction from: $text" }
 
-    @Test fun mutualFundSipIsInvestmentWithoutAccount() {
-        val t = parse(
-            "Dear Investor, Your SIP Purchase in Folio XXXX9231/82 under HDFC Small Cap Fund - Regular Growth for Rs. 4,999.75 has been processed at NAV of 120.45 on 02-12-2026.",
-            "AD-HDFCMF-S",
+    @Test fun fundHouseSipConfirmationIsIgnored() {
+        // The bank's own debit alert already records the SIP.
+        assertNull(
+            TransactionParser.parse(
+                "Dear Investor, Your SIP Purchase in Folio XXXX9231/82 under HDFC Small Cap Fund - Regular Growth for Rs. 4,999.75 has been processed at NAV of 120.45 on 02-12-2026.",
+                "AD-HDFCMF-S",
+            ),
         )
-        assertEquals(499975L, t.amountPaise)
+    }
+
+    @Test fun fastagTollIsWalletSpend() {
+        val t = parse("Toll of Rs.65.00 deducted from your IDFC FIRST Bank FASTag for vehicle KA01AB1234 at ATTIBELE plaza on 01-12-2026. Bal Rs.435.00", "AX-IDFCFB-S")
+        assertEquals(AccountKind.WALLET, t.accountKind)
         assertEquals(TxnType.DEBIT, t.type)
-        assertTrue(t.isInvestment)
-        assertNull(t.bank)
-        assertNull(t.accountLast4)
-        assertEquals("Investments", Categorizer.categorize(t, "").category)
+        assertEquals("Transport", Categorizer.categorize(t, "Toll of Rs.65.00 deducted from your IDFC FIRST Bank FASTag").category)
+    }
+
+    @Test fun fastagRechargeIsSelfTransfer() {
+        val text = "Your IDFC FIRST Bank FASTag has been recharged with Rs.500.00 on 01-12-2026. Bal Rs.935.00"
+        val t = parse(text, "AX-IDFCFB-S")
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals(Categorizer.SELF_TRANSFER, Categorizer.categorize(t, text).category)
     }
 
     @Test fun neftMoneyTransferToPayeeIsDebit() {

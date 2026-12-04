@@ -64,7 +64,7 @@ class SmsImporter(
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairSmsTransactions] once after parser fixes. */
-        const val REPAIR_VERSION = 1
+        const val REPAIR_VERSION = 2
 
         // Bank alerts carry a date/ref, so sender + text identifies one message. The receiver and the
         // inbox report slightly different timestamps for the same SMS, so time is left out of the key.

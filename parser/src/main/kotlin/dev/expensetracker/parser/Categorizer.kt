@@ -53,6 +53,10 @@ object Categorizer {
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
         if (txn.isCardBillPayment) return CategoryGuess(CARD_BILL, confident = true)
         if (txn.isInvestment) return CategoryGuess("Investments", confident = true)
+        // Topping up a FASTag/wallet moves your own money; the tolls paid from it are the spend.
+        val lower = rawText.lowercase()
+        if (txn.accountKind == AccountKind.WALLET && txn.type == TxnType.CREDIT) return CategoryGuess(SELF_TRANSFER, confident = true)
+        if (txn.type == TxnType.DEBIT && "fastag" in lower && "recharge" in lower) return CategoryGuess(SELF_TRANSFER, confident = true)
 
         val merchant = " ${txn.merchant.orEmpty()} ".lowercase()
         val text = " $rawText ".lowercase()

@@ -34,6 +34,7 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun ingestMessage(text: String, sender: String?, timestamp: Long, source: String, sourceKey: String): Boolean {
         if (txns.existsSourceKey(sourceKey)) return false
         val parsed = TransactionParser.parse(text, sender) ?: return false
+        if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
             val account = accountFor(parsed)
             if (parsed.reference != null && txns.existsReference(parsed.reference!!, parsed.amountPaise)) return@withTransaction false
@@ -101,6 +102,13 @@ class TransactionRepository(private val db: AppDatabase) {
     }
 
     /**
+     * Only alerts from a bank, card or wallet that name it count. Merchants' and billers' receipts
+     * (Airtel, Jio, insurers, fund houses, "added to Zomato Money") repeat a payment the bank
+     * already reported, or are store credit, so they would double count.
+     */
+    private fun isFromAccountProvider(p: ParsedTransaction) = p.bank != null || p.accountLast4 != null
+
+    /**
      * The same payment reported twice: by another source or sender (e.g. the bank and a UPI app),
      * or the same text stored twice. Two different alerts from one sender for the same amount are kept.
      */
@@ -127,7 +135,11 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     private suspend fun accountFor(p: ParsedTransaction): Account? {
         if (p.bank == null && p.accountLast4 == null) return null
-        val kind = if (p.accountKind == AccountKind.CREDIT_CARD) AccountKinds.CREDIT_CARD else AccountKinds.BANK
+        val kind = when (p.accountKind) {
+            AccountKind.CREDIT_CARD -> AccountKinds.CREDIT_CARD
+            AccountKind.WALLET -> AccountKinds.WALLET
+            AccountKind.BANK -> AccountKinds.BANK
+        }
         val last4 = p.accountLast4 ?: run {
             val bankName = p.bank!!
             val numbered = accounts.findNumbered(bankName, kind)
@@ -148,6 +160,7 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     suspend fun repairSmsTransactions(): Int = db.withTransaction {
         var changed = 0
+        cashAccount()
         txns.clearAccounts(Sources.SMS)
         for (a in accounts.getEmpty()) {
             if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
@@ -160,7 +173,7 @@ class TransactionRepository(private val db: AppDatabase) {
         val kept = mutableListOf<Txn>()
         for ((t, p) in ordered) {
             if (t.rawText.isBlank()) continue
-            if (p == null) { txns.delete(t.id); changed++; continue }
+            if (p == null || !isFromAccountProvider(p)) { txns.delete(t.id); changed++; continue }
             val account = accountFor(p)
             val dup = kept.any { k ->
                 k.amountPaise == p.amountPaise && k.isIncome == (p.type == TxnType.CREDIT) &&
@@ -310,6 +323,7 @@ class TransactionRepository(private val db: AppDatabase) {
             val what = when (kind) {
                 AccountKinds.CREDIT_CARD -> "Card"
                 AccountKinds.CASH -> return "Cash"
+                AccountKinds.WALLET -> "FASTag"
                 else -> "A/c"
             }
             val b = bank.ifBlank { "Unknown bank" }

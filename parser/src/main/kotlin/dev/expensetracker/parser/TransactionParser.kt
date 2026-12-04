@@ -30,7 +30,7 @@ object TransactionParser {
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_WORDS = Regex(
-        """\b(credited|received|deposited|refund(ed)?|added to|cashback of|reversed)\b""",
+        """\b(credited|received|deposited|refund(ed)?|added to|cashback of|reversed|recharged with)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -128,14 +128,16 @@ object TransactionParser {
         if (amount <= 0) return null
         val isBillPayment = CARD_BILL.containsMatchIn(text)
 
+        // A fund house's own confirmation: the bank already reported the debit, so skip it.
+        if (isFund && findAccountNumber(text) == null) return null
         if (isFund) {
             return ParsedTransaction(
                 amountPaise = amount,
                 type = TxnType.DEBIT,
                 merchant = FUND_NAME.find(text)?.groupValues?.get(1)?.trim() ?: "Mutual fund",
-                accountLast4 = null,
+                accountLast4 = findAccountNumber(text),
                 accountKind = AccountKind.BANK,
-                bank = null,
+                bank = Banks.detect(sender, text),
                 mode = PaymentMode.OTHER,
                 balancePaise = null,
                 isCardBillPayment = false,
@@ -164,7 +166,11 @@ object TransactionParser {
         return SMS_BLOCK_NUMBER.find(text)?.groupValues?.get(1)
     }
 
+    private val FASTAG = Regex("""\bfastag\b""", RegexOption.IGNORE_CASE)
+
     private fun accountKind(text: String, type: TxnType, isBillPayment: Boolean): AccountKind = when {
+        // The FASTag issuer's own alerts (tolls, recharges): a prepaid wallet, not a bank account.
+        FASTAG.containsMatchIn(text) && !BANK_ACCOUNT_WORD.containsMatchIn(text) && !CARD_WORD.containsMatchIn(text) -> AccountKind.WALLET
         // Bank account paying a card bill: the account is the bank, not the card.
         isBillPayment && type == TxnType.DEBIT -> AccountKind.BANK
         isBillPayment && type == TxnType.CREDIT -> AccountKind.CREDIT_CARD

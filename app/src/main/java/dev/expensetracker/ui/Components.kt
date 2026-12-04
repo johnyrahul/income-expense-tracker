@@ -121,6 +121,7 @@ fun ReviewBadge() {
 fun accountKindLabel(kind: String) = when (kind) {
     AccountKinds.CREDIT_CARD -> "Credit card"
     AccountKinds.CASH -> "Cash"
+    AccountKinds.WALLET -> "FASTag / wallet"
     else -> "Bank account"
 }
 
