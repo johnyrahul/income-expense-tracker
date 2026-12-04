@@ -1,0 +1,68 @@
+name: Android build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew test --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Rename APK
+        run: |
+          SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          cp app/build/outputs/apk/debug/app-debug.apk "expense-tracker-${SHORT_SHA}.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: expense-tracker-debug-apk
+          path: expense-tracker-*.apk
+          retention-days: 30
+
+  # Every push to main refreshes a "latest" pre-release, so the newest APK
+  # can be downloaded straight from the phone's browser.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: expense-tracker-debug-apk
+      - name: Update "latest" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp expense-tracker-*.apk expense-tracker-latest.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest expense-tracker-latest.apk \
+            --prerelease \
+            --target "${GITHUB_SHA}" \
+            --title "Latest build (${GITHUB_SHA::7})" \
+            --notes "Debug build of main at ${GITHUB_SHA}. Install it over the previous version; your data is kept."
