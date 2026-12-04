@@ -37,8 +37,8 @@ interface AccountDao {
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun delete(id: Long)
 
-    /** Auto-created accounts left with no transactions (never Cash, never ones the user renamed). */
-    @Query("SELECT * FROM accounts WHERE kind != 'CASH' AND id NOT IN (SELECT DISTINCT accountId FROM transactions WHERE accountId IS NOT NULL)")
+    /** Auto-created accounts left with no transactions (never Cash or ones the user marked mine/not mine). */
+    @Query("SELECT * FROM accounts WHERE kind != 'CASH' AND ownership = 0 AND id NOT IN (SELECT DISTINCT accountId FROM transactions WHERE accountId IS NOT NULL)")
     suspend fun getEmpty(): List<Account>
 
     @Query("SELECT * FROM account_aliases WHERE bank = :bank AND last4 = :last4 AND kind = :kind LIMIT 1")
@@ -61,11 +61,22 @@ interface TxnDao {
     fun observeBetween(from: Long, to: Long): Flow<List<TxnWithAccount>>
 
     @Transaction
-    @Query("SELECT * FROM transactions WHERE needsReview = 1 ORDER BY timestamp DESC")
+    @Query(
+        """SELECT * FROM transactions WHERE needsReview = 1
+           AND (accountId IS NULL OR accountId NOT IN (SELECT id FROM accounts WHERE ownership = 2))
+           ORDER BY timestamp DESC"""
+    )
     fun observeNeedsReview(): Flow<List<TxnWithAccount>>
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE needsReview = 1")
+    @Query(
+        """SELECT COUNT(*) FROM transactions WHERE needsReview = 1
+           AND (accountId IS NULL OR accountId NOT IN (SELECT id FROM accounts WHERE ownership = 2))"""
+    )
     fun observeNeedsReviewCount(): Flow<Int>
+
+    /** Latest message per account (SQLite returns the row holding MAX(timestamp)). */
+    @Query("SELECT accountId, rawText, MAX(timestamp) AS ts FROM transactions WHERE accountId IS NOT NULL AND rawText != '' GROUP BY accountId")
+    fun observeSamples(): Flow<List<AccountSample>>
 
     @Transaction
     @Query("SELECT * FROM transactions WHERE id = :id")

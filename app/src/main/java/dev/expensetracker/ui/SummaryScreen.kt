@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
+import dev.expensetracker.data.Ownership
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -56,12 +57,14 @@ fun SummaryScreen(
     onAdd: () -> Unit,
     onReview: () -> Unit,
     onSettings: () -> Unit,
+    onAccounts: () -> Unit,
 ) {
     val summary by vm.summary.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
     val gmail by vm.gmail.collectAsStateWithLifecycle()
+    val unreviewedAccounts by vm.unreviewedAccounts.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -83,7 +86,7 @@ fun SummaryScreen(
                 MonthHeader(summary.month, vm::previousMonth, vm::nextMonth)
             }
             item {
-                val all = listOf<Account?>(null) + accounts
+                val all = listOf<Account?>(null) + accounts.filter { it.ownership != Ownership.NOT_MINE }
                 Picker(
                     label = "Account",
                     selected = accounts.firstOrNull { it.id == filter },
@@ -96,6 +99,9 @@ fun SummaryScreen(
             item { Totals(summary) }
             if (gmail.needsSignIn && gmail.email.isNotBlank()) {
                 item { SignInBanner(onSettings) }
+            }
+            if (unreviewedAccounts > 0) {
+                item { AccountsBanner(unreviewedAccounts, onAccounts) }
             }
             if (reviewCount > 0) {
                 item { ReviewBanner(reviewCount, onReview) }
@@ -200,6 +206,28 @@ private fun ReviewBanner(count: Int, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AccountsBanner(count: Int, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onClick)
+            .testTag("accountsBanner"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                if (count == 1) "1 account found in your messages" else "$count accounts found in your messages",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                "Tap to mark which ones are yours. Others are left out of your totals.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }
