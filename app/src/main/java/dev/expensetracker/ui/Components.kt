@@ -1,0 +1,130 @@
+package dev.expensetracker.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.expensetracker.data.AccountKinds
+import dev.expensetracker.data.TxnWithAccount
+import dev.expensetracker.parser.Categorizer
+
+val IncomeColor = Color(0xFF1B8A5A)
+val ExpenseColor = Color(0xFFC0392B)
+
+@Composable
+fun amountColor(isIncome: Boolean): Color = if (isIncome) IncomeColor else MaterialTheme.colorScheme.onSurface
+
+/** A read-only text field that opens a menu of [options]. */
+@Composable
+fun <T> Picker(
+    label: String,
+    selected: T,
+    options: List<T>,
+    display: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedTextField(
+            value = display(selected),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // Transparent layer on top so the whole field opens the menu.
+        Surface(
+            color = Color.Transparent,
+            modifier = Modifier.matchParentSize().clickable { open = true },
+        ) {}
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(text = { Text(display(opt)) }, onClick = { onSelect(opt); open = false })
+            }
+        }
+    }
+}
+
+@Composable
+fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
+    val t = item.txn
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                t.merchant.ifBlank { t.category },
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (t.needsReview) ReviewBadge()
+                Text(
+                    listOfNotNull(t.category, item.account?.name).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        val excluded = t.category in Categorizer.NON_SPEND_CATEGORIES
+        Text(
+            (if (t.isIncome) "+" else "−") + formatPaise(t.amountPaise),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = if (excluded) MaterialTheme.colorScheme.onSurfaceVariant else amountColor(t.isIncome),
+        )
+    }
+}
+
+@Composable
+fun ReviewBadge() {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.extraSmall) {
+        Text(
+            "Review",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+}
+
+fun accountKindLabel(kind: String) = when (kind) {
+    AccountKinds.CREDIT_CARD -> "Credit card"
+    AccountKinds.CASH -> "Cash"
+    else -> "Bank account"
+}
+
+fun categoriesFor(isIncome: Boolean, current: String? = null): List<String> {
+    val base = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
+    return if (current != null && current !in base) base + current else base
+}

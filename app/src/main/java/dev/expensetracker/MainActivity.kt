@@ -1,47 +1,108 @@
 package dev.expensetracker
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import dev.expensetracker.reminder.CashReminder
+import dev.expensetracker.ui.AddScreen
+import dev.expensetracker.ui.DetailScreen
+import dev.expensetracker.ui.MainViewModel
+import dev.expensetracker.ui.ReviewScreen
+import dev.expensetracker.ui.SettingsScreen
+import dev.expensetracker.ui.SummaryScreen
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+    /** Set when opened from the cash reminder notification. */
+    private val openAddCash = MutableStateFlow(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntent(intent)
         setContent {
-            ExpenseTrackerTheme { HomeScreen() }
+            ExpenseTrackerTheme {
+                val nav = rememberNavController()
+                val addCash by openAddCash.collectAsStateWithLifecycle()
+                LaunchedEffect(addCash) {
+                    if (addCash) {
+                        nav.navigate("add") { launchSingleTop = true }
+                        openAddCash.value = false
+                    }
+                }
+                AppNav(nav, vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Catch up on any SMS that arrived while the receiver couldn't run.
+        val app = application as ExpenseTrackerApp
+        lifecycleScope.launch { app.smsImporter.scanInbox() }
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(CashReminder.EXTRA_ADD_CASH, false) == true) {
+            intent.removeExtra(CashReminder.EXTRA_ADD_CASH)
+            openAddCash.value = true
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen() {
-    Scaffold(topBar = { TopAppBar(title = { Text("Expense Tracker") }) }) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Setup check", style = MaterialTheme.typography.headlineSmall)
-            Text("If you can see this on your phone, the build and install pipeline works.")
-            Text(
-                "Version ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodySmall,
+private fun AppNav(nav: NavHostController, vm: MainViewModel) {
+    val snackbar = remember { SnackbarHostState() }
+    val message by vm.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let {
+            vm.messageShown()
+            snackbar.showSnackbar(it)
+        }
+    }
+
+    NavHost(navController = nav, startDestination = "summary") {
+        composable("summary") {
+            SummaryScreen(
+                vm = vm,
+                snackbar = snackbar,
+                onOpen = { nav.navigate("txn/$it") },
+                onAdd = { nav.navigate("add") },
+                onReview = { nav.navigate("review") },
+                onSettings = { nav.navigate("settings") },
             )
         }
+        composable("review") {
+            ReviewScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
+        }
+        composable("txn/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            DetailScreen(vm, entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() })
+        }
+        composable("add") { AddScreen(vm, onDone = { nav.popBackStack() }) }
+        composable("settings") { SettingsScreen(vm, snackbar, onBack = { nav.popBackStack() }) }
     }
 }
