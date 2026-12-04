@@ -356,4 +356,11 @@ class AccountDetectionTest {
             assertEquals("Investments", Categorizer.categorize(t, text).category)
         }
     }
+
+    @Test fun creditCardUpiSpendIsNeverATransfer() {
+        val text = "INR 500.00 spent on YES BANK Card X1662 @UPI_RAMESH KUMAR 27-07-2026 05:23:50 pm. Avl Lmt INR 50,000.00"
+        val c = Categorizer.categorize(parse(text, "VM-YESBNK-S"), text)
+        assertTrue(c.category != Categorizer.TRANSFERS && c.category != Categorizer.SELF_TRANSFER)
+        assertTrue(!c.confident)
+    }
 }

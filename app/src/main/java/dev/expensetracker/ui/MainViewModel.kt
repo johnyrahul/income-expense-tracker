@@ -49,6 +49,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = app.repository
     val settings = app.settings
 
+    init {
+        loadCustomCategories()
+    }
+
     private val _month = MutableStateFlow(YearMonth.now())
     val month: StateFlow<YearMonth> = _month.asStateFlow()
 
@@ -98,6 +102,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCategory(id: Long, category: String, remember: Boolean) = viewModelScope.launch {
         repo.setCategory(id, category, remember)
+    }
+
+    /**
+     * Confirms a reviewed transaction. [description] (what it was for) is kept as the note; with
+     * [saveAsCategory] it also becomes a new category of the user's own and is used for this one.
+     */
+    fun confirmReview(txn: Txn, category: String, remember: Boolean, description: String, saveAsCategory: Boolean) =
+        viewModelScope.launch {
+            val text = description.trim()
+            val chosen = if (saveAsCategory && text.isNotEmpty()) {
+                settings.addCustomCategory(txn.isIncome, text)
+                loadCustomCategories()
+                text
+            } else {
+                category
+            }
+            if (text.isNotEmpty() && text != txn.note) repo.update(txn.copy(note = text))
+            repo.setCategory(txn.id, chosen, remember)
+        }
+
+    private fun loadCustomCategories() {
+        CustomCategories.expense.apply { clear(); addAll(settings.customCategories(false)) }
+        CustomCategories.income.apply { clear(); addAll(settings.customCategories(true)) }
     }
 
     fun saveNote(txn: Txn, note: String) = viewModelScope.launch { repo.update(txn.copy(note = note)) }

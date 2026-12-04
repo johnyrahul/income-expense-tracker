@@ -125,8 +125,17 @@ fun accountKindLabel(kind: String) = when (kind) {
     else -> "Bank account"
 }
 
+/** The user's own categories (added from the review queue), loaded by [MainViewModel]. */
+object CustomCategories {
+    val expense = androidx.compose.runtime.mutableStateListOf<String>()
+    val income = androidx.compose.runtime.mutableStateListOf<String>()
+}
+
 fun categoriesFor(isIncome: Boolean, current: String? = null): List<String> {
-    val base = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
+    val preset = if (isIncome) Categorizer.INCOME_CATEGORIES else Categorizer.EXPENSE_CATEGORIES
+    val custom = (if (isIncome) CustomCategories.income else CustomCategories.expense).filter { it !in preset }
+    // The user's own categories go just before "Other".
+    val base = preset.filter { it != Categorizer.OTHER } + custom + Categorizer.OTHER
     return if (current != null && current !in base) base + current else base
 }
 

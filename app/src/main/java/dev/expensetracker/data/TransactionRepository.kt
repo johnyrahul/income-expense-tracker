@@ -77,9 +77,12 @@ class TransactionRepository(private val db: AppDatabase) {
         val savingsIds = all.filter { it.isSavings }.map { it.id }.toSet()
         val notMine = all.filter { it.ownership == Ownership.NOT_MINE }.map { it.id }.toSet()
         if (t.accountId in notMine) return
+        // Card spends are expenses; only a card's payment-received credit pairs (as a bill payment).
+        val cardIds = all.filter { it.kind == AccountKinds.CREDIT_CARD }.map { it.id }.toSet()
+        if (t.accountId in cardIds) return
         val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
             .filter {
-                it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine &&
+                it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine && it.accountId !in cardIds &&
                     it.category !in Categorizer.NON_SPEND_CATEGORIES
             }
         val match = near.filter { other ->
@@ -232,7 +235,10 @@ class TransactionRepository(private val db: AppDatabase) {
             // Re-guess categories the user hasn't confirmed, and apply new transfer/investment rules.
             val (category, confident) = categorize(p, t.rawText)
             val ruleCategory = confident && category in RECHECKED_CATEGORIES
-            if ((t.needsReview || ruleCategory) && t.category != Categorizer.SELF_TRANSFER) {
+            // Card spends that an older version paired as transfers are re-guessed too.
+            val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&
+                t.category in setOf(Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS)
+            if ((t.needsReview || ruleCategory || cardSpendAsTransfer) && (t.category != Categorizer.SELF_TRANSFER || cardSpendAsTransfer)) {
                 updated = updated.copy(category = category, needsReview = !confident)
             }
             if (updated != t) { txns.update(updated); changed++ }

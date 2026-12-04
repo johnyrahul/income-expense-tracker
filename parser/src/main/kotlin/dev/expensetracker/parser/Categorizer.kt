@@ -10,6 +10,8 @@ object Categorizer {
     const val CARD_BILL = "Credit Card Bill"
     const val SELF_TRANSFER = "Self Transfer"
     const val TRANSFERS = "Transfers"
+    const val LOCAL_SHOP = "Local Shop"
+    const val SERVICES = "Services"
 
     /** Money moving between the user's own accounts. Shown, but left out of income/expense totals. */
     val NON_SPEND_CATEGORIES = setOf(CARD_BILL, SELF_TRANSFER)
@@ -18,6 +20,7 @@ object Categorizer {
         "Food & Dining", "Groceries", "Shopping", "Transport", "Fuel", "Bills & Utilities",
         "Rent", "Entertainment", "Health", "Travel", "Education", "EMI & Loans",
         "Investments", "Insurance", "Cash Withdrawal", "Personal Care", "Gifts & Donations",
+        LOCAL_SHOP, SERVICES,
         TRANSFERS, CARD_BILL, SELF_TRANSFER, OTHER,
     )
     val INCOME_CATEGORIES = listOf(
@@ -51,6 +54,15 @@ object Categorizer {
     )
 
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
+        val guess = categorizeAll(txn, rawText)
+        // Anything paid with a credit card (UPI on RuPay included) is spending, never a transfer.
+        if (txn.accountKind == AccountKind.CREDIT_CARD && txn.type == TxnType.DEBIT &&
+            guess.category in setOf(TRANSFERS, SELF_TRANSFER)
+        ) return CategoryGuess(OTHER, confident = false)
+        return guess
+    }
+
+    private fun categorizeAll(txn: ParsedTransaction, rawText: String): CategoryGuess {
         if (txn.isCardBillPayment) return CategoryGuess(CARD_BILL, confident = true)
         if (txn.isInvestment) return CategoryGuess("Investments", confident = true)
         // Paying a card bill through CRED/BBPS from a bank account: a transfer to your own card.
