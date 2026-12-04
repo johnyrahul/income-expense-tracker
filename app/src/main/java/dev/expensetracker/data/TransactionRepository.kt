@@ -16,6 +16,15 @@ class TransactionRepository(private val db: AppDatabase) {
     private val accounts = db.accountDao()
     private val txns = db.txnDao()
     private val rules = db.merchantRuleDao()
+    private val budgetDao = db.budgetDao()
+
+    val budgets = budgetDao.observeAll()
+
+    /** Sets a category's limit for [month] only, or for every month when [month] is null. */
+    suspend fun setBudget(category: String, amountPaise: Long, month: YearMonth?) =
+        budgetDao.upsert(Budget(month?.toString().orEmpty(), category, amountPaise))
+
+    suspend fun deleteBudget(category: String, month: YearMonth?) = budgetDao.delete(month?.toString().orEmpty(), category)
 
     val allAccounts = accounts.observeAll()
     val countsByAccount = txns.observeCountsByAccount()
@@ -24,6 +33,8 @@ class TransactionRepository(private val db: AppDatabase) {
     val needsReviewCount = txns.observeNeedsReviewCount()
 
     fun month(month: YearMonth) = txns.observeBetween(month.startMillis(), month.plusMonths(1).startMillis())
+    /** Transactions from the start of [from] up to (not including) the start of [until]. */
+    fun months(from: YearMonth, until: YearMonth) = txns.observeBetween(from.startMillis(), until.startMillis())
     fun observe(id: Long) = txns.observe(id)
 
     suspend fun messageAlreadyImported(sourceKey: String) = txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey)

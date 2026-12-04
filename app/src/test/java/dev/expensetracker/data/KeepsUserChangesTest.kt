@@ -3,6 +3,7 @@ package dev.expensetracker.data
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,6 +67,7 @@ class KeepsUserChangesTest {
         repo.setSavings(db.accountDao().get(account.id)!!, true)
         repo.setOwnership(db.accountDao().get(account.id)!!, Ownership.MINE)
         repo.addManual(5000, false, "Groceries", "Corner shop", "", null, t0)
+        repo.setBudget("Fuel", 600000, null)
 
         // An update: repair, then the whole inbox is read again.
         repo.repairSmsTransactions()
@@ -84,6 +86,9 @@ class KeepsUserChangesTest {
         assertTrue(accountAfter.isSavings)
         assertEquals(Ownership.MINE, accountAfter.ownership)
         assertEquals(personAfter.accountId, account.id)
+
+        val budgets = db.budgetDao().observeAll().first()
+        assertEquals(listOf(Budget("", "Fuel", 600000)), budgets)
 
         val manual = txns.getBySource(Sources.MANUAL)
         assertEquals(1, manual.size)
