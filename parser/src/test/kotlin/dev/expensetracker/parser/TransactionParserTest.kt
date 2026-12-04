@@ -60,7 +60,8 @@ class TransactionParserTest {
         assertEquals(TxnType.DEBIT, t.type)
         assertEquals("RAMESH KUMAR", t.merchant)
         assertEquals("4321", t.accountLast4)
-        assertEquals("SBI", t.bank)
+        // SBI's UPI app also reports other banks' accounts, so the bank comes from the account number.
+        assertEquals(null, t.bank)
     }
 
     @Test fun salaryCreditNeft() {

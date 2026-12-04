@@ -17,6 +17,7 @@ object Banks {
         "Canara" to listOf("canbnk", "canara"),
         "Union Bank" to listOf("unionb", "union bank"),
         "AU Bank" to listOf("aubank", "au small finance", "au bank"),
+        "DCB Bank" to listOf("dcbbnk", "dcbbank", "dcb bank"),
         "RBL" to listOf("rblbnk", "rbl bank", "rblcard"),
         "Amex" to listOf("amexin", "american express"),
         "OneCard" to listOf("onecrd", "onecard"),
@@ -24,7 +25,19 @@ object Banks {
         "Airtel Payments Bank" to listOf("airbnk", "airtel payments bank"),
     )
 
+    /**
+     * UPI app senders (e.g. SBI Pay's "SBIUPI") report payments for accounts at any bank,
+     * so they don't tell which bank the account is at.
+     */
+    private val UPI_APP_SENDERS = listOf("sbiupi")
+
+    fun isUpiAppSender(sender: String?): Boolean {
+        val s = sender?.lowercase().orEmpty()
+        return UPI_APP_SENDERS.any { s.contains(it) }
+    }
+
     fun detect(sender: String?, text: String): String? {
+        if (isUpiAppSender(sender)) return null
         val s = sender?.lowercase().orEmpty()
         if (s.isNotEmpty()) {
             for ((name, keys) in BANKS) if (keys.any { s.contains(it.replace(" ", "")) || s.contains(it) }) return name

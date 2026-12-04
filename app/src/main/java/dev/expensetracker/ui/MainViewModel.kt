@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +99,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveNote(txn: Txn, note: String) = viewModelScope.launch { repo.update(txn.copy(note = note)) }
     fun delete(id: Long) = viewModelScope.launch { repo.delete(id) }
     fun renameAccount(account: Account, name: String) = viewModelScope.launch { repo.renameAccount(account, name) }
+
+    /** Transactions per account id, for the accounts list. */
+    val accountCounts: StateFlow<Map<Long?, Int>> = repo.countsByAccount
+        .map { list -> list.associate { it.accountId to it.n } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Saves the edit-account dialog: name and savings flag, one after the other. */
+    fun editAccount(account: Account, name: String, savings: Boolean) = runBusy {
+        if (name.isNotBlank() && name != account.name) repo.renameAccount(account, name)
+        if (savings == account.isSavings) return@runBusy
+        repo.setSavings(account, savings)
+        _message.value = if (savings) {
+            "${account.name} is a savings account: deposits into it now count as transfers, not income or spending"
+        } else {
+            "${account.name} is a regular account again. Recategorize old deposits from the transaction screen if needed."
+        }
+    }
+
+    fun mergeAccounts(from: Account, into: Account) = runBusy {
+        repo.mergeAccounts(from, into)
+        if (_accountFilter.value == from.id) _accountFilter.value = into.id
+        _message.value = "Merged ${from.name} into ${into.name}"
+    }
 
     fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) =
         viewModelScope.launch { repo.addManual(amountPaise, isIncome, category, merchant, note, accountId, timestamp) }

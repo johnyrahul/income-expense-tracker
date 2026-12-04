@@ -69,6 +69,10 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("gmail_needs_sign_in", false)
         set(v) = prefs.edit { putBoolean("gmail_needs_sign_in", v) }
 
+    var smsRepairVersion: Int
+        get() = prefs.getInt("sms_repair_version", 0)
+        set(v) = prefs.edit { putInt("sms_repair_version", v) }
+
     var reminderEnabled: Boolean
         get() = prefs.getBoolean("reminder_enabled", true)
         set(v) = prefs.edit { putBoolean("reminder_enabled", v) }

@@ -19,6 +19,12 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE bank = :bank AND last4 = :last4 AND kind = :kind LIMIT 1")
     suspend fun find(bank: String, last4: String, kind: String): Account?
 
+    @Query("SELECT * FROM accounts WHERE last4 = :last4 AND kind = :kind")
+    suspend fun findByLast4(last4: String, kind: String): List<Account>
+
+    @Query("SELECT * FROM accounts WHERE bank = :bank AND kind = :kind AND last4 != ''")
+    suspend fun findNumbered(bank: String, kind: String): List<Account>
+
     @Query("SELECT * FROM accounts WHERE kind = 'CASH' LIMIT 1")
     suspend fun cash(): Account?
 
@@ -27,6 +33,25 @@ interface AccountDao {
 
     @Update
     suspend fun update(account: Account)
+
+    @Query("DELETE FROM accounts WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    /** Auto-created accounts left with no transactions (never Cash, never ones the user renamed). */
+    @Query("SELECT * FROM accounts WHERE kind != 'CASH' AND id NOT IN (SELECT DISTINCT accountId FROM transactions WHERE accountId IS NOT NULL)")
+    suspend fun getEmpty(): List<Account>
+
+    @Query("SELECT * FROM account_aliases WHERE bank = :bank AND last4 = :last4 AND kind = :kind LIMIT 1")
+    suspend fun findAlias(bank: String, last4: String, kind: String): AccountAlias?
+
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun get(id: Long): Account?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAlias(alias: AccountAlias)
+
+    @Query("UPDATE account_aliases SET accountId = :into WHERE accountId = :from")
+    suspend fun repointAliases(from: Long, into: Long)
 }
 
 @Dao
@@ -56,19 +81,33 @@ interface TxnDao {
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE sourceKey = :key)")
     suspend fun existsSourceKey(key: String): Boolean
 
-    /** Possible duplicates: same amount and direction on the same account close in time (e.g. SMS + email for one payment). */
+    /** Possible duplicates: same amount and direction close in time. */
     @Query(
         """SELECT * FROM transactions WHERE amountPaise = :amount AND isIncome = :isIncome
-           AND ((:accountId IS NULL AND accountId IS NULL) OR accountId = :accountId)
-           AND timestamp BETWEEN :from AND :to AND source != :source"""
+           AND timestamp BETWEEN :from AND :to"""
     )
-    suspend fun findNear(amount: Long, isIncome: Boolean, accountId: Long?, from: Long, to: Long, source: String): List<Txn>
+    suspend fun findNear(amount: Long, isIncome: Boolean, from: Long, to: Long): List<Txn>
+
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId AND isIncome = 1")
+    suspend fun getIncomeOn(accountId: Long): List<Txn>
+
+    @Query("UPDATE transactions SET accountId = NULL WHERE source = :source")
+    suspend fun clearAccounts(source: String)
+
+    @Query("SELECT * FROM transactions WHERE source = :source ORDER BY timestamp, id")
+    suspend fun getBySource(source: String): List<Txn>
 
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE reference = :ref AND amountPaise = :amount AND reference != '')")
     suspend fun existsReference(ref: String, amount: Long): Boolean
 
     @Query("SELECT * FROM transactions WHERE needsReview = 1")
     suspend fun getNeedsReview(): List<Txn>
+
+    @Query("SELECT accountId, COUNT(*) AS n FROM transactions GROUP BY accountId")
+    fun observeCountsByAccount(): Flow<List<AccountCount>>
+
+    @Query("UPDATE transactions SET accountId = :into WHERE accountId = :from")
+    suspend fun moveAccount(from: Long, into: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(txn: Txn): Long

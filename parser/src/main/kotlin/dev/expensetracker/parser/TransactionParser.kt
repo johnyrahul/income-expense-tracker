@@ -18,6 +18,8 @@ object TransactionParser {
         Regex("""\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b""", RegexOption.IGNORE_CASE),
         Regex("""\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)""", RegexOption.IGNORE_CASE),
         Regex("""\b(declined|failed|unsuccessful|reversed? request)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(loan|card) application\b|\bapplication (no|number|id|ref)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bbill (generated|statement)\b|\bstatement (is|has been) generated\b""", RegexOption.IGNORE_CASE),
     )
 
@@ -43,10 +45,26 @@ object TransactionParser {
         RegexOption.IGNORE_CASE,
     )
     private val ACCOUNT = Regex(
-        """(?:a/?c|acct|account|card)(?:\s*(?:no\.?|number))?(?:\s*ending(?:\s*(?:with|in))?)?\s*[:.]?\s*(?:[x*#]+|\.{2,})\s*(\d{3,6})""",
+        """(?:a/?c|acct|account|card)(?:\s*(?:no\.?|number))?(?:\s*ending(?:\s*(?:with|in))?)?\s*[:.\-]?\s*(?:(?:[x*#]+|\.{2,})\s*(\d{3,6})|(\d{4,6}))(?![\d/])""",
         RegexOption.IGNORE_CASE,
     )
-    private val ACCOUNT_FALLBACK = Regex("""\b[xX*]{2,}(\d{3,6})\b""")
+    // A masked number ("XX567", "**1234"); ICICI masks all but the last 3 digits.
+    private val ACCOUNT_FALLBACK = Regex("""(?<![A-Za-z0-9])[xX*]{2,}(\d{3,6})(?![\d/])""")
+
+    /** Mutual fund / SIP confirmations: an investment, not tied to a bank account in the message. */
+    private val MUTUAL_FUND = Regex("""\bsip\b.{0,40}\b(purchase|instal+ment)|\bfolio\b|\bmutual fund\b|\bunits allotted\b""", RegexOption.IGNORE_CASE)
+    private val FUND_NAME = Regex("""\b(?:under|in|of)\s+([A-Za-z0-9&' \-]{3,60}?\bfund)\b""", RegexOption.IGNORE_CASE)
+
+    /** "...has been credited to <payee>" / "credited to VPA x@y": money the user sent, not received. */
+    private val CREDITED_TO_OTHER = Regex(
+        """\bcredited to\s+(?!(?:your|ur|you|a/?c|acct|account|card)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SENT_CONTEXT = Regex("""\bmoney transfer\b|\btransfer(red)? to\b|\bsent\b|\bpaid\b""", RegexOption.IGNORE_CASE)
+    private val YOUR_ACCOUNT_CREDITED = Regex("""\b(your|ur)\s+(a/?c|acct|account|card)\b.{0,30}\bcredited\b|\bcredited to (your|ur)\b|\b(a/?c|acct|account)\s*(no\.?)?\s*[x*]*\d{3,6}\s*(is|has been)?\s*-?\s*credited""", RegexOption.IGNORE_CASE)
+    private val DEBIT_CARD = Regex("""\bdebit\s*card\b|\bdc\s*(no|ending|x)""", RegexOption.IGNORE_CASE)
+    private val BANK_ACCOUNT_WORD = Regex("""\b(a/?c|acct|account)\b""", RegexOption.IGNORE_CASE)
+    private val CARD_WORD = Regex("""\bcard\b""", RegexOption.IGNORE_CASE)
     private val REFERENCE = Regex(
         """(?:upi\s*ref(?:\s*no)?|ref(?:erence)?\s*(?:no|number|id)?|rrn|txn\s*(?:id|no)|transaction\s*id|utr|imps\s*ref)\s*[:.#-]?\s*([A-Za-z0-9]{6,})""",
         RegexOption.IGNORE_CASE,
@@ -86,23 +104,47 @@ object TransactionParser {
 
         val debitAt = DEBIT_WORDS.find(text)?.range?.first
         val creditAt = CREDIT_WORDS.find(text)?.range?.first
-        val type = when {
+        val isFund = MUTUAL_FUND.containsMatchIn(text)
+        var type = when {
+            isFund -> TxnType.DEBIT
             debitAt == null && creditAt == null -> return null
             creditAt == null -> TxnType.DEBIT
             debitAt == null -> TxnType.CREDIT
             debitAt <= creditAt -> TxnType.DEBIT
             else -> TxnType.CREDIT
         }
+        // "NEFT money transfer ... has been credited to <payee>": the user paid someone.
+        if (type == TxnType.CREDIT && CREDITED_TO_OTHER.containsMatchIn(text) &&
+            SENT_CONTEXT.containsMatchIn(text) && !YOUR_ACCOUNT_CREDITED.containsMatchIn(text)
+        ) {
+            type = TxnType.DEBIT
+        }
 
         val amount = findAmount(text) ?: return null
         if (amount <= 0) return null
         val isBillPayment = CARD_BILL.containsMatchIn(text)
 
+        if (isFund) {
+            return ParsedTransaction(
+                amountPaise = amount,
+                type = TxnType.DEBIT,
+                merchant = FUND_NAME.find(text)?.groupValues?.get(1)?.trim() ?: "Mutual fund",
+                accountLast4 = null,
+                accountKind = AccountKind.BANK,
+                bank = null,
+                mode = PaymentMode.OTHER,
+                balancePaise = null,
+                isCardBillPayment = false,
+                reference = null,
+                isInvestment = true,
+            )
+        }
+
         return ParsedTransaction(
             amountPaise = amount,
             type = type,
             merchant = findCounterparty(text, type),
-            accountLast4 = (ACCOUNT.find(text) ?: ACCOUNT_FALLBACK.find(text))?.groupValues?.get(1)?.takeLast(4),
+            accountLast4 = findAccountNumber(text),
             accountKind = accountKind(text, type, isBillPayment),
             bank = Banks.detect(sender, text),
             mode = findMode(text),
@@ -112,11 +154,19 @@ object TransactionParser {
         )
     }
 
+    private fun findAccountNumber(text: String): String? {
+        ACCOUNT.find(text)?.let { m -> return (m.groups[1] ?: m.groups[2])!!.value.takeLast(4) }
+        return ACCOUNT_FALLBACK.find(text)?.groupValues?.get(1)?.takeLast(4)
+    }
+
     private fun accountKind(text: String, type: TxnType, isBillPayment: Boolean): AccountKind = when {
         // Bank account paying a card bill: the account is the bank, not the card.
         isBillPayment && type == TxnType.DEBIT -> AccountKind.BANK
         isBillPayment && type == TxnType.CREDIT -> AccountKind.CREDIT_CARD
         CREDIT_CARD.containsMatchIn(text) -> AccountKind.CREDIT_CARD
+        DEBIT_CARD.containsMatchIn(text) -> AccountKind.BANK
+        // "spent on HDFC Bank Card x1537": a card with no bank account mentioned is a credit card.
+        CARD_WORD.containsMatchIn(text) && !BANK_ACCOUNT_WORD.containsMatchIn(text) -> AccountKind.CREDIT_CARD
         else -> AccountKind.BANK
     }
 

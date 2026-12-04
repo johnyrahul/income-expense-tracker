@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
+import dev.expensetracker.data.AccountKinds
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -115,8 +116,17 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
 
             HorizontalDivider()
             Section("Accounts and cards")
-            Hint("Created automatically from your alerts. Tap one to rename it.")
-            accounts.forEach { AccountRow(it, vm) }
+            Hint("Created automatically from your alerts. Tap one to rename it, or to merge a duplicate into the right account.")
+            val counts by vm.accountCounts.collectAsStateWithLifecycle()
+            val groups = listOf(
+                "Bank accounts" to accounts.filter { it.kind == AccountKinds.BANK },
+                "Credit cards" to accounts.filter { it.kind == AccountKinds.CREDIT_CARD },
+                "Cash" to accounts.filter { it.kind == AccountKinds.CASH },
+            )
+            groups.filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                list.forEach { AccountRow(it, counts[it.id] ?: 0, accounts, vm) }
+            }
             if (accounts.isEmpty()) Hint("None yet.")
 
             HorizontalDivider()
@@ -250,25 +260,65 @@ private fun ReminderSection(vm: MainViewModel, requestNotifications: () -> Unit)
 }
 
 @Composable
-private fun AccountRow(account: Account, vm: MainViewModel) {
+private fun AccountRow(account: Account, txnCount: Int, all: List<Account>, vm: MainViewModel) {
     var editing by remember { mutableStateOf(false) }
+    var merging by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 4.dp)) {
         Text(account.name)
-        Hint(accountKindLabel(account.kind))
+        Hint("${accountKindLabel(account.kind)}${if (account.isSavings) " · savings" else ""} · $txnCount transactions")
     }
     if (editing) {
         var name by remember { mutableStateOf(account.name) }
+        var savings by remember { mutableStateOf(account.isSavings) }
         AlertDialog(
             onDismissRequest = { editing = false },
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+            title = { Text("Edit account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") })
+                    if (account.kind == AccountKinds.BANK) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Savings account")
+                                Hint("For accounts you only pay into, like Sukanya Samriddhi or PPF. Deposits count as transfers, not income or spending.")
+                            }
+                            Switch(checked = savings, onCheckedChange = { savings = it })
+                        }
+                    }
+                    if (account.kind != AccountKinds.CASH && all.size > 1) {
+                        TextButton(onClick = { editing = false; merging = true }) { Text("Merge into another account…") }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    if (name.isNotBlank()) vm.renameAccount(account, name.trim())
+                    vm.editAccount(account, name.trim(), savings)
                     editing = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
+    if (merging) {
+        AlertDialog(
+            onDismissRequest = { merging = false },
+            title = { Text("Merge ${account.name} into…") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Hint("Its $txnCount transactions move to the account you pick, and future alerts for it go there too.")
+                    all.filter { it.id != account.id && it.kind != AccountKinds.CASH }.forEach { target ->
+                        Text(
+                            "${target.name} (${accountKindLabel(target.kind)})",
+                            Modifier.fillMaxWidth().clickable {
+                                vm.mergeAccounts(account, target)
+                                merging = false
+                            }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { merging = false }) { Text("Cancel") } },
         )
     }
 }

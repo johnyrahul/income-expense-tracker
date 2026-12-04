@@ -27,6 +27,10 @@ class SmsImporter(
 
     private suspend fun scanInboxBlocking(): Int {
         if (!hasPermission()) return 0
+        if (settings.smsRepairVersion < REPAIR_VERSION) {
+            repo.repairSmsTransactions()
+            settings.smsRepairVersion = REPAIR_VERSION
+        }
         val since = settings.lastSmsScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(1))
             ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
         val startedAt = System.currentTimeMillis()
@@ -54,13 +58,25 @@ class SmsImporter(
 
     suspend fun ingest(address: String?, body: String, date: Long): Boolean {
         if (!TransactionParser.isLikelyBankSender(address)) return false
+        if (repo.messageAlreadyImported(legacySmsKey(address, body))) return false
         return repo.ingestMessage(body, address, date, Sources.SMS, smsKey(address, body))
     }
 
     companion object {
+        /** Bump to re-run [TransactionRepository.repairSmsTransactions] once after parser fixes. */
+        const val REPAIR_VERSION = 1
+
         // Bank alerts carry a date/ref, so sender + text identifies one message. The receiver and the
         // inbox report slightly different timestamps for the same SMS, so time is left out of the key.
+        // Hashes letters and digits only: the same alert can differ in invisible spacing
+        // depending on how it was read (live vs from the inbox).
         fun smsKey(address: String?, body: String): String {
+            val text = TransactionRepository.normalizeText(body)
+            return "sms:${address.orEmpty().uppercase()}:${text.length}:n${text.hashCode()}"
+        }
+
+        /** Key format used before v3, still checked so old messages aren't imported again. */
+        fun legacySmsKey(address: String?, body: String): String {
             val text = body.replace(Regex("\\s+"), " ").trim()
             return "sms:${address.orEmpty().uppercase()}:${text.length}:${text.hashCode()}"
         }
