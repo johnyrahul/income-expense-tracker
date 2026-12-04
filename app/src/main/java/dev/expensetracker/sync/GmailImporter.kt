@@ -1,6 +1,7 @@
 package dev.expensetracker.sync
 
 import android.util.Base64
+import android.util.Log
 import dev.expensetracker.data.Settings
 import dev.expensetracker.data.Sources
 import dev.expensetracker.data.TransactionRepository
@@ -17,6 +18,8 @@ import java.util.concurrent.TimeUnit
  * Fetches bank alert emails with the Gmail API (read-only) and parses them on the phone.
  * Only gmail.googleapis.com is contacted; message contents never go anywhere else.
  */
+private const val TAG = "ExpenseTracker.Gmail"
+
 class GmailImporter(
     private val repo: TransactionRepository,
     private val settings: Settings,
@@ -37,6 +40,16 @@ class GmailImporter(
 
     suspend fun sync(): Result {
         if (!settings.gmailConnected) return Result(0, 0, "Gmail is not connected")
+        val r = syncInternal()
+        settings.lastEmailCheckAt = System.currentTimeMillis()
+        settings.lastEmailAdded = r.added
+        settings.lastEmailScanned = r.scanned
+        if (r.error == null) settings.clearGmailError() else settings.recordGmailError(r.error)
+        Log.i(TAG, "sync: scanned=${r.scanned} added=${r.added} error=${r.error}")
+        return r
+    }
+
+    private suspend fun syncInternal(): Result {
         val token = when (val a = auth.authorize()) {
             is GoogleAuth.Result.Token -> a.accessToken
             is GoogleAuth.Result.NeedsUser -> {

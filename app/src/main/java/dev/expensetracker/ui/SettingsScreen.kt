@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
@@ -135,7 +139,7 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
     val gmail by vm.gmail.collectAsStateWithLifecycle()
     val pending by vm.signInIntent.collectAsStateWithLifecycle()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        vm.onSignInResult(result.data)
+        vm.onSignInResult(result.resultCode, result.data)
     }
     LaunchedEffect(pending) {
         pending?.let {
@@ -144,8 +148,9 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
         }
     }
 
+    GmailStatus(gmail)
+
     if (gmail.email.isNotBlank()) {
-        Text("Connected as ${gmail.email}")
         if (gmail.needsSignIn) {
             Text(
                 "Google needs you to sign in again (this happens about once a week while the Cloud project is in Testing mode).",
@@ -154,7 +159,6 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
             )
             Button(onClick = vm::startGmailSignIn, enabled = !busy) { Text("Sign in again") }
         } else {
-            if (gmail.status.isNotBlank()) Hint("Last check: ${gmail.status}")
             OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
         }
         TextButton(onClick = vm::disconnectGmail) { Text("Disconnect") }
@@ -170,6 +174,41 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
         }) { Text("Open setup guide") }
     }
 }
+
+/** Always-visible Gmail status: account, what's happening now, last check, last error. */
+@Composable
+private fun GmailStatus(gmail: MainViewModel.GmailUi) {
+    Card(Modifier.fillMaxWidth().testTag("gmailStatus")) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (gmail.email.isNotBlank()) "Signed in as ${gmail.email}" else "Not signed in",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            gmail.activity?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (gmail.lastCheckAt > 0) {
+                Hint("Last check: ${formatWhen(gmail.lastCheckAt)}. Looked at ${gmail.lastScanned} emails, added ${gmail.lastAdded} transactions.")
+            } else if (gmail.email.isNotBlank()) {
+                Hint("Not checked yet.")
+            }
+            if (gmail.lastError.isNotBlank()) {
+                Text(
+                    "Last error (${formatWhen(gmail.lastErrorAt)}): ${gmail.lastError}",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private fun formatWhen(millis: Long): String =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
