@@ -123,6 +123,11 @@ class TransactionRepository(private val db: AppDatabase) {
 
     private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
+        // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
+        // the times differ, e.g. several same-amount SIP debits a few seconds apart.
+        val ownTime = TIME_IN_TEXT.find(text)?.value
+        val otherTime = TIME_IN_TEXT.find(c.rawText)?.value
+        if (ownTime != null && otherTime != null && ownTime != otherTime) return false
         val sameAccount = c.accountId == accountId || c.accountId == null || accountId == null
         val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
         return sameAccount && otherSender
@@ -164,10 +169,9 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun repairSmsTransactions(): Int = db.withTransaction {
         var changed = 0
         cashAccount()
+        // Accounts themselves are kept (with the user's names, savings and ownership choices);
+        // only the links are rebuilt, and accounts left empty and untouched are removed at the end.
         txns.clearAccounts(Sources.SMS)
-        for (a in accounts.getEmpty()) {
-            if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
-        }
         val parsed = txns.getBySource(Sources.SMS).map { t ->
             t to t.rawText.takeIf { it.isNotBlank() }?.let { TransactionParser.parse(it, senderOf(t.sourceKey)) }
         }
@@ -327,6 +331,7 @@ class TransactionRepository(private val db: AppDatabase) {
     companion object {
         private const val DAY = 24 * 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
+        private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
         private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
 
         /** Lowercase letters and digits only, so invisible spacing differences don't matter. */

@@ -15,9 +15,14 @@ class CategorizerTest {
         assertTrue(g.confident)
     }
 
-    @Test fun personTransferNeedsReview() {
+    @Test fun personTransferIsConfident() {
         val g = Categorizer.categorize(txn("RAMESH KUMAR"), "trf to RAMESH KUMAR")
         assertEquals(Categorizer.TRANSFERS, g.category)
+        assertTrue(g.confident)
+    }
+
+    @Test fun unknownUpiPayeeNeedsReview() {
+        val g = Categorizer.categorize(txn("paytmqr28100505010"), "paid to paytmqr28100505010")
         assertFalse(g.confident)
     }
 
