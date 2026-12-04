@@ -23,9 +23,12 @@ class SmsImporter(
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     /** Scans messages newer than the last scan (first run: last 6 months). Returns new transactions added. */
-    suspend fun scanInbox(): Int = withContext(Dispatchers.IO) { scanInboxBlocking() }
+    suspend fun scanInbox(): Int = withContext(Dispatchers.IO) { scanInboxBlocking(fullHistory = false) }
 
-    private suspend fun scanInboxBlocking(): Int {
+    /** Advanced: reads every message in the inbox, however old. Already-imported ones are skipped. */
+    suspend fun scanWholeInbox(): Int = withContext(Dispatchers.IO) { scanInboxBlocking(fullHistory = true) }
+
+    private suspend fun scanInboxBlocking(fullHistory: Boolean): Int {
         if (!hasPermission()) return 0
         if (settings.smsRepairVersion < REPAIR_VERSION) {
             repo.repairSmsTransactions()
@@ -35,10 +38,13 @@ class SmsImporter(
             // so messages already in the database aren't added twice.
             settings.lastSmsScan = 0
         }
-        val previousScan = settings.lastSmsScan
+        val previousScan = if (fullHistory) 0L else settings.lastSmsScan
         var scanned = 0
-        val since = settings.lastSmsScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(1))
-            ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
+        val since = when {
+            fullHistory -> 0L
+            previousScan > 0 -> previousScan - TimeUnit.DAYS.toMillis(1)
+            else -> System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS)
+        }
         val startedAt = System.currentTimeMillis()
         var added = 0
         context.contentResolver.query(

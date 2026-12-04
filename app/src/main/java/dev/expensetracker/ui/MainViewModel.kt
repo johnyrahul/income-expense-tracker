@@ -150,6 +150,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = if (added == 0) "No new bank SMS found" else "Added $added transactions from SMS"
     }
 
+    fun scanWholeSmsInbox() = runBusy {
+        val added = app.smsImporter.scanWholeInbox()
+        _message.value = if (added == 0) "No new bank SMS found in the full inbox" else "Added $added older transactions from SMS"
+    }
+
     fun hasSmsPermission() = app.smsImporter.hasPermission()
 
     data class GmailUi(

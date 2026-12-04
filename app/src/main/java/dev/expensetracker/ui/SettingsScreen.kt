@@ -154,6 +154,25 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
                 Text(if (unreviewed > 0) "Review accounts ($unreviewed to confirm)" else "Manage accounts (${accounts.size})")
             }
 
+            if (smsGranted) {
+                HorizontalDivider()
+                Section("Advanced")
+                var confirmFull by remember { mutableStateOf(false) }
+                Hint("The app reads the last 6 months of SMS. Scan your whole inbox to bring in older transactions too. This can take a few minutes.")
+                OutlinedButton(onClick = { confirmFull = true }, enabled = !busy) { Text("Scan all SMS from the beginning") }
+                if (confirmFull) {
+                    AlertDialog(
+                        onDismissRequest = { confirmFull = false },
+                        title = { Text("Scan all SMS?") },
+                        text = { Text("Reads every message in your inbox, however old. Transactions already imported aren't added twice.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmFull = false; vm.scanWholeSmsInbox() }) { Text("Scan") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmFull = false }) { Text("Cancel") } },
+                    )
+                }
+            }
+
             HorizontalDivider()
             Section("Backup (CSV)")
             Hint("Export everything to a CSV file (opens in Excel or Google Sheets). Import it on another phone to move your data. Importing twice won't create duplicates.")
