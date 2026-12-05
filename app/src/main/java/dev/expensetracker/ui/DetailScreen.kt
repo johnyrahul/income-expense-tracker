@@ -60,7 +60,7 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
         var rememberMerchant by remember(t.id) { mutableStateOf(false) }
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = Modifier.fillMaxSize().screenContent(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

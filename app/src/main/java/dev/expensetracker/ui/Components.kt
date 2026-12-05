@@ -3,7 +3,10 @@ package dev.expensetracker.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -229,3 +232,12 @@ fun CategoryChooser(isIncome: Boolean, accountKind: String?, category: String, l
         )
     }
 }
+
+/**
+ * Padding for a screen's main content inside a Scaffold. With edge-to-edge the window no
+ * longer resizes for the keyboard, so the content must shrink itself (imePadding) or the
+ * keyboard covers the field being typed in. consumeWindowInsets stops the navigation-bar
+ * inset already in [padding] from being added twice while the keyboard is open.
+ */
+fun Modifier.screenContent(padding: PaddingValues): Modifier =
+    this.padding(padding).consumeWindowInsets(padding).imePadding()
