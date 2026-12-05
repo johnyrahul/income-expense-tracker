@@ -96,3 +96,22 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }
+
+// Robolectric normally downloads its Android runtime jar from Maven Central while the tests
+// run, without retries, and a failed download fails the build. Resolve it through Gradle
+// instead (cached between CI runs) and run Robolectric offline against that copy.
+// The version must match Robolectric's: Android 14 (SDK 34), pre-instrumented v7 for 4.14.x.
+val robolectricSdk: Configuration by configurations.creating { isTransitive = false }
+dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val copyRobolectricSdk by tasks.registering(Copy::class) {
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricSdk)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+}
