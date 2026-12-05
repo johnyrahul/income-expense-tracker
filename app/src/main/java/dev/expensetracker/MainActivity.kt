@@ -27,6 +27,8 @@ import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.ui.AddScreen
 import dev.expensetracker.ui.DetailScreen
 import dev.expensetracker.ui.MainViewModel
+import dev.expensetracker.ui.OverviewList
+import dev.expensetracker.ui.OverviewListScreen
 import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
@@ -109,6 +111,7 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onSettings = { nav.navigate("settings") },
                 onAccounts = { nav.navigate("accounts") },
                 onBudget = { nav.navigate("budget") },
+                onOverviewList = { nav.navigate("list/${it.name}") },
             )
         }
         composable("review") {
@@ -123,5 +126,10 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
         composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
+        composable("list/{kind}") { entry ->
+            val kind = runCatching { OverviewList.valueOf(entry.arguments?.getString("kind").orEmpty()) }
+                .getOrDefault(OverviewList.SPENT)
+            OverviewListScreen(vm, kind, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
+        }
     }
 }

@@ -60,8 +60,10 @@ fun SummaryScreen(
     onSettings: () -> Unit,
     onAccounts: () -> Unit,
     onBudget: () -> Unit,
+    onOverviewList: (OverviewList) -> Unit,
 ) {
     val summary by vm.summary.collectAsStateWithLifecycle()
+    val overview by vm.overview.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
@@ -102,7 +104,10 @@ fun SummaryScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            item { Totals(summary) }
+            item { Totals(overview, onOverviewList) }
+            if (overview.totals.movedCount > 0) {
+                item { MovedLine(overview.totals.movedCount, overview.month) { onOverviewList(OverviewList.MOVED) } }
+            }
             if (budget.lines.isNotEmpty()) {
                 item { BudgetBanner(budget, onBudget) }
             }
@@ -167,22 +172,81 @@ internal fun MonthHeader(month: YearMonth, onPrev: () -> Unit, onNext: () -> Uni
 }
 
 @Composable
-private fun Totals(s: MonthSummary) {
-    Row(
+private fun Totals(o: Overview, onOpen: (OverviewList) -> Unit) {
+    val t = o.totals
+    val vs = compareLabel(o)
+    Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TotalCard("Income", s.incomePaise, IncomeColor, Modifier.weight(1f))
-        TotalCard("Spent", s.expensePaise, ExpenseColor, Modifier.weight(1f))
-        TotalCard("Net", s.netPaise, if (s.netPaise >= 0) IncomeColor else ExpenseColor, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TotalCard(
+                "Income", t.incomePaise, IncomeColor, o.incomeChange, vs, upIsGood = true,
+                modifier = Modifier.weight(1f).testTag("cardIncome"), onClick = { onOpen(OverviewList.INCOME) },
+            )
+            TotalCard(
+                "Spent", t.spentPaise, ExpenseColor, o.spentChange, vs, upIsGood = false,
+                modifier = Modifier.weight(1f).testTag("cardSpent"), onClick = { onOpen(OverviewList.SPENT) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TotalCard(
+                "Invested", t.investedPaise, InvestedColor, o.investedChange, vs, upIsGood = true,
+                modifier = Modifier.weight(1f).testTag("cardInvested"), onClick = { onOpen(OverviewList.INVESTED) },
+            )
+            TotalCard(
+                "Left over", t.leftOverPaise, if (t.leftOverPaise >= 0) IncomeColor else ExpenseColor, o.leftOverChange, vs,
+                upIsGood = true, modifier = Modifier.weight(1f), onClick = null,
+            )
+        }
+        o.salaryDueDay?.let { day ->
+            Text(
+                "No salary yet this month. It usually arrives around the ${dev.expensetracker.parser.MonthOverview.ordinal(day)}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
+/** "vs Nov", or "vs 1–5 Nov" while the month is still in progress. */
+private fun compareLabel(o: Overview): String {
+    val short = o.previous.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+    val today = java.time.LocalDate.now()
+    val inProgress = YearMonth.from(today) == o.month && today.dayOfMonth < o.month.lengthOfMonth()
+    if (!inProgress) return "vs $short"
+    val lastDay = minOf(today.dayOfMonth, o.previous.lengthOfMonth())
+    return if (lastDay == 1) "vs 1 $short" else "vs 1–$lastDay $short"
+}
+
 @Composable
-private fun TotalCard(label: String, paise: Long, color: Color, modifier: Modifier) {
-    Card(modifier) {
+private fun TotalCard(
+    label: String,
+    paise: Long,
+    color: Color,
+    change: Int?,
+    vs: String,
+    upIsGood: Boolean,
+    modifier: Modifier,
+    onClick: (() -> Unit)?,
+) {
+    Card(if (onClick != null) modifier.clickable(onClick = onClick) else modifier) {
         Column(Modifier.padding(12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onClick != null) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.height(16.dp),
+                    )
+                }
+            }
             Text(
                 (if (paise < 0) "−" else "") + formatPaise(kotlin.math.abs(paise)),
                 style = MaterialTheme.typography.titleMedium,
@@ -190,7 +254,40 @@ private fun TotalCard(label: String, paise: Long, color: Color, modifier: Modifi
                 color = color,
                 maxLines = 1,
             )
+            if (change != null) {
+                val good = if (change == 0) null else (change > 0) == upIsGood
+                Text(
+                    (if (change > 0) "▲ " else if (change < 0) "▼ " else "") + "${kotlin.math.abs(change)}% $vs",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (good) {
+                        true -> IncomeColor
+                        false -> ExpenseColor
+                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            } else {
+                Text(" ", style = MaterialTheme.typography.labelSmall)
+            }
         }
+    }
+}
+
+@Composable
+private fun MovedLine(count: Int, month: YearMonth, onClick: () -> Unit) {
+    val period = if (month == YearMonth.now()) "this month" else "in " + month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("movedLine"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Transfers & card bills: $count $period",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
