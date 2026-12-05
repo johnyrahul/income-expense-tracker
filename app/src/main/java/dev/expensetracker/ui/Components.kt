@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,10 +62,32 @@ fun <T> Picker(
             color = Color.Transparent,
             modifier = Modifier.matchParentSize().clickable { open = true },
         ) {}
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { opt ->
-                DropdownMenuItem(text = { Text(display(opt)) }, onClick = { onSelect(opt); open = false })
-            }
+        // A dialog rather than a dropdown menu: long lists (categories) scroll inside it and every
+        // option stays above the navigation bar. A dropdown drawn edge-to-edge let the last items
+        // fall behind the gesture bar on some phones (Galaxy S25), where they couldn't be tapped.
+        if (open) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { open = false },
+                title = { Text(label) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        options.forEach { opt ->
+                            val isSelected = opt == selected
+                            Text(
+                                display(opt),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else null,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onSelect(opt); open = false }
+                                    .padding(vertical = 14.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Cancel") } },
+            )
         }
     }
 }
