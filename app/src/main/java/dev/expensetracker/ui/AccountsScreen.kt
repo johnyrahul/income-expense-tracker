@@ -73,7 +73,7 @@ fun AccountsScreen(vm: MainViewModel, onBack: () -> Unit) {
             "Not mine (ignored)" to rest.filter { it.ownership == Ownership.NOT_MINE },
         ).filter { it.second.isNotEmpty() }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().screenContent(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

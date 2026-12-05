@@ -54,7 +54,7 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit) 
             return@Scaffold
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().screenContent(padding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
