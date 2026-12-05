@@ -114,4 +114,12 @@ tasks.withType<Test>().configureEach {
     dependsOn(copyRobolectricSdk)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+    // Show test output and full stack traces in the CI log, which is all we can read from there.
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+    doFirst {
+        println("Robolectric jars: " + robolectricSdkDir.get().asFile.listFiles()?.joinToString { it.name })
+    }
 }
