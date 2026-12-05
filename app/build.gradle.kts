@@ -115,6 +115,7 @@ val copyRobolectricSdk by tasks.registering(Copy::class) {
 tasks.withType<Test>().configureEach {
     dependsOn(copyRobolectricSdk)
     systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.enabledSdks", "34,35")
     systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
     // Show test output and full stack traces in the CI log, which is all we can read from there.
     testLogging {
