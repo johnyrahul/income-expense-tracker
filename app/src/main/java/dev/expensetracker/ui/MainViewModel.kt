@@ -12,7 +12,11 @@ import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.Ownership
 import dev.expensetracker.data.Txn
 import dev.expensetracker.data.TxnWithAccount
+import dev.expensetracker.parser.Bucket
 import dev.expensetracker.parser.Categorizer
+import dev.expensetracker.parser.MonthOverview
+import dev.expensetracker.parser.OverviewEntry
+import dev.expensetracker.parser.OverviewTotals
 import dev.expensetracker.parser.CsvCodec
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.sync.GmailImporter
@@ -61,6 +65,33 @@ data class MonthSummary(
     val netPaise get() = incomePaise - expensePaise
 }
 
+/** What the landing screen's cards show for a month. */
+data class Overview(
+    val month: YearMonth,
+    val totals: OverviewTotals = OverviewTotals(),
+    val incomeChange: Int? = null,
+    val spentChange: Int? = null,
+    val investedChange: Int? = null,
+    val leftOverChange: Int? = null,
+    /** Day of the month salary usually arrives; set only while this month's hasn't arrived. */
+    val salaryDueDay: Int? = null,
+    /** The month the changes compare with. */
+    val previous: YearMonth = month.minusMonths(1),
+    /** This month's transactions (own accounts, account filter applied) by bucket. */
+    val buckets: Map<Long, Bucket> = emptyMap(),
+    val transactions: List<TxnWithAccount> = emptyList(),
+) {
+    fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
+}
+
+/** The transaction lists that the overview cards open. */
+enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
+    INCOME("Income", setOf(Bucket.INCOME)),
+    SPENT("Spent", setOf(Bucket.SPENT, Bucket.REFUND)),
+    INVESTED("Invested", setOf(Bucket.INVESTED)),
+    MOVED("Transfers & card bills", setOf(Bucket.MOVED)),
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ExpenseTrackerApp
@@ -91,7 +122,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val own = list.filter { it.account?.ownership != Ownership.NOT_MINE }
         val filtered = if (accountId == null) own else own.filter { it.txn.accountId == accountId }
         // Card bill payments and self transfers move money between your own accounts: not income or spend.
-        val counted = filtered.filter { it.txn.category !in Categorizer.NON_SPEND_CATEGORIES }
+        val counted = filtered.filter {
+            it.txn.category !in Categorizer.NON_SPEND_CATEGORIES &&
+                !(!it.txn.isIncome && it.txn.category == MonthOverview.INVESTMENTS)
+        }
         MonthSummary(
             month = m,
             incomePaise = counted.filter { it.txn.isIncome }.sumOf { it.txn.amountPaise },
@@ -103,6 +137,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = filtered,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MonthSummary(YearMonth.now()))
+
+    /**
+     * The landing-screen overview: income, spending (without investments, net of refunds),
+     * invested and left over, each with its change from last month, plus the salary hint.
+     */
+    val overview: StateFlow<Overview> = combine(
+        _month.flatMapLatest { m -> repo.months(m.minusMonths(6), m.plusMonths(1)) },
+        _month,
+        _accountFilter,
+    ) { list, m, accountId ->
+        val zone = java.time.ZoneId.systemDefault()
+        val own = list.filter { it.account?.ownership != Ownership.NOT_MINE }
+            .filter { accountId == null || it.txn.accountId == accountId }
+        val entries = own.associate { it.txn.id to it.toEntry() }
+        fun monthOf(t: TxnWithAccount) = YearMonth.from(t.txn.timestamp.toLocalDate())
+        val current = own.filter { monthOf(it) == m }
+        val currentEntries = current.map { entries.getValue(it.txn.id) }
+        val previousEntries = own.filter { monthOf(it) == m.minusMonths(1) }.map { entries.getValue(it.txn.id) }
+        val buckets = MonthOverview.buckets(currentEntries)
+        val totals = MonthOverview.totals(currentEntries, buckets)
+        val before = MonthOverview.totals(
+            MonthOverview.comparisonWindow(previousEntries, m, java.time.LocalDate.now(zone), zone),
+        )
+        val history = entries.values.toList()
+        val salaryIds = MonthOverview.salaryIds(history, zone)
+        val salaryPending = m == YearMonth.now() && salaryIds.isNotEmpty() && current.none { it.txn.id in salaryIds }
+        val salaryDay = if (salaryPending) {
+            MonthOverview.usualSalaryDay(history.filter { YearMonth.from(MonthOverview.dayOf(it, zone)) != m }, zone)
+        } else {
+            null
+        }
+        Overview(
+            month = m,
+            totals = totals,
+            // A month without its salary yet would show a meaningless drop in income.
+            incomeChange = if (salaryPending) null else MonthOverview.percentChange(totals.incomePaise, before.incomePaise),
+            spentChange = MonthOverview.percentChange(totals.spentPaise, before.spentPaise),
+            investedChange = MonthOverview.percentChange(totals.investedPaise, before.investedPaise),
+            leftOverChange = if (salaryPending) null else MonthOverview.percentChange(totals.leftOverPaise, before.leftOverPaise),
+            salaryDueDay = salaryDay,
+            buckets = buckets,
+            transactions = current,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
+
+    private fun TxnWithAccount.toEntry() = OverviewEntry(
+        id = txn.id,
+        amountPaise = txn.amountPaise,
+        isIncome = txn.isIncome,
+        timestamp = txn.timestamp,
+        category = txn.category,
+        merchant = txn.merchant,
+        intoSavings = account?.isSavings == true,
+    )
 
     // ---- Budgets ----
 

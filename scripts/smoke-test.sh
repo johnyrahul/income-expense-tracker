@@ -112,6 +112,10 @@ wait_for "Spending by category"
 open_screen "Budget" "addBudget"; shot 3b-budget; alive "budget"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"
+# Tapping the Spent card lists the month's spending.
+open_screen "cardSpent" "overviewList"; wait_for "3 transactions, ₹1,824"; shot 3c-spent; alive "spent list"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for "Spending by category"
 open_screen "add" "Add transaction"; shot 3-add; alive "add"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"

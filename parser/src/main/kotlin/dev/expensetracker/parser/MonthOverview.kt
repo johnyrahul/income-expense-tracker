@@ -1,0 +1,145 @@
+package dev.expensetracker.parser
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+/** The facts about one transaction that the landing-screen overview needs. */
+data class OverviewEntry(
+    val id: Long,
+    val amountPaise: Long,
+    val isIncome: Boolean,
+    val timestamp: Long,
+    val category: String,
+    val merchant: String = "",
+    /** The money landed in an account the user marked as savings (e.g. Sukanya, PPF). */
+    val intoSavings: Boolean = false,
+)
+
+/** Which overview card a transaction counts towards. */
+enum class Bucket {
+    INCOME,
+    SPENT,
+    /** Refunds and cashback: shown under Spent, and they reduce it. */
+    REFUND,
+    INVESTED,
+    /** Self transfers and card bills: the user's own money moving. */
+    MOVED,
+}
+
+data class OverviewTotals(
+    val incomePaise: Long = 0,
+    /** Spending net of refunds, never below zero. */
+    val spentPaise: Long = 0,
+    val investedPaise: Long = 0,
+    val movedCount: Int = 0,
+) {
+    val leftOverPaise: Long get() = incomePaise - spentPaise - investedPaise
+}
+
+object MonthOverview {
+    const val INVESTMENTS = "Investments"
+    const val REFUND = "Refund"
+    const val SALARY = "Salary"
+
+    /** Credits into a savings account that are the user's own money going in, not earnings. */
+    private val SAVINGS_DEPOSIT_CATEGORIES = setOf(
+        Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS, Categorizer.OTHER, INVESTMENTS,
+    )
+    private const val DAY = 24 * 60 * 60 * 1000L
+
+    /**
+     * Puts each entry in its bucket. A deposit into a savings account counts as invested, unless
+     * the debit that paid for it is already counted as an Investments spend (same amount within
+     * 3 days), so the same money isn't counted twice.
+     */
+    fun buckets(entries: List<OverviewEntry>): Map<Long, Bucket> {
+        val investmentDebits = entries.filter { !it.isIncome && it.category == INVESTMENTS }
+        return entries.associate { e -> e.id to bucketOf(e, investmentDebits) }
+    }
+
+    private fun bucketOf(e: OverviewEntry, investmentDebits: List<OverviewEntry>): Bucket {
+        if (e.isIncome && e.intoSavings && e.category in SAVINGS_DEPOSIT_CATEGORIES) {
+            val paidAsInvestment = investmentDebits.any {
+                it.amountPaise == e.amountPaise && kotlin.math.abs(it.timestamp - e.timestamp) <= 3 * DAY
+            }
+            return if (paidAsInvestment) Bucket.MOVED else Bucket.INVESTED
+        }
+        if (e.category in Categorizer.NON_SPEND_CATEGORIES) return Bucket.MOVED
+        return when {
+            !e.isIncome && e.category == INVESTMENTS -> Bucket.INVESTED
+            !e.isIncome -> Bucket.SPENT
+            e.category == REFUND -> Bucket.REFUND
+            else -> Bucket.INCOME
+        }
+    }
+
+    fun totals(entries: List<OverviewEntry>, buckets: Map<Long, Bucket> = buckets(entries)): OverviewTotals {
+        fun sum(b: Bucket) = entries.filter { buckets[it.id] == b }.sumOf { it.amountPaise }
+        return OverviewTotals(
+            incomePaise = sum(Bucket.INCOME),
+            spentPaise = (sum(Bucket.SPENT) - sum(Bucket.REFUND)).coerceAtLeast(0),
+            investedPaise = sum(Bucket.INVESTED),
+            movedCount = entries.count { buckets[it.id] == Bucket.MOVED },
+        )
+    }
+
+    /**
+     * The last-month entries to compare [month] against. For the month in progress that is the
+     * same day range of last month (1–5 Dec against 1–5 Nov), so a half month isn't compared
+     * with a whole one. Past months compare whole month to whole month.
+     */
+    fun comparisonWindow(
+        previous: List<OverviewEntry>,
+        month: YearMonth,
+        today: LocalDate,
+        zone: ZoneId,
+    ): List<OverviewEntry> {
+        if (YearMonth.from(today) != month || today.dayOfMonth == month.lengthOfMonth()) return previous
+        val lastDay = today.dayOfMonth
+        return previous.filter { dayOf(it, zone).dayOfMonth <= lastDay }
+    }
+
+    /** Percent change from [before] to [now]; null when there is nothing to compare with. */
+    fun percentChange(now: Long, before: Long): Int? {
+        if (before == 0L) return null
+        return Math.round((now - before) * 100.0 / kotlin.math.abs(before)).toInt()
+    }
+
+    /**
+     * Ids of salary credits: income categorised Salary, or a credit of at least ₹10,000 from a
+     * payer who paid that much in at least 3 different months (a salary the bank didn't label).
+     */
+    fun salaryIds(history: List<OverviewEntry>, zone: ZoneId): Set<Long> {
+        val incomes = history.filter { it.isIncome && it.category !in Categorizer.NON_SPEND_CATEGORIES && !it.intoSavings }
+        val labelled = incomes.filter { it.category == SALARY }.map { it.id }.toSet()
+        val big = incomes.filter { it.amountPaise >= 10_000_00 && it.merchant.isNotBlank() && it.category != REFUND }
+        val recurring = big.groupBy { it.merchant.trim().lowercase() }
+            .filterValues { list -> list.map { YearMonth.from(dayOf(it, zone)) }.toSet().size >= 3 }
+            .values.flatten().map { it.id }
+        return labelled + recurring
+    }
+
+    /**
+     * The day of the month salary usually arrives, from the salary credits in [history] (the
+     * biggest one per month), or null with fewer than 2 months to go on.
+     */
+    fun usualSalaryDay(history: List<OverviewEntry>, zone: ZoneId): Int? {
+        val ids = salaryIds(history, zone)
+        val perMonth = history.filter { it.id in ids }
+            .groupBy { YearMonth.from(dayOf(it, zone)) }
+            .map { (_, list) -> dayOf(list.maxBy { it.amountPaise }, zone).dayOfMonth }
+            .sorted()
+        if (perMonth.size < 2) return null
+        return perMonth[perMonth.size / 2]
+    }
+
+    fun dayOf(e: OverviewEntry, zone: ZoneId): LocalDate = Instant.ofEpochMilli(e.timestamp).atZone(zone).toLocalDate()
+
+    /** "1st", "2nd", "23rd", "30th". */
+    fun ordinal(day: Int): String {
+        val suffix = if (day in 11..13) "th" else when (day % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+        return "$day$suffix"
+    }
+}

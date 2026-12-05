@@ -96,3 +96,35 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }
+
+// Robolectric normally downloads its Android runtime jar from Maven Central while the tests
+// run, without retries, and a failed download fails the build. Resolve it through Gradle
+// instead (cached between CI runs) and run Robolectric offline against that copy.
+// Versions must match Robolectric 4.14.x (pre-instrumented v7). It loads SDK 34 for the
+// tests (@Config) and also the compile SDK's (35) jar.
+// One configuration per jar: in a single one Gradle would keep only the newest version.
+val robolectricSdk34: Configuration by configurations.creating { isTransitive = false }
+val robolectricSdk35: Configuration by configurations.creating { isTransitive = false }
+dependencies {
+    robolectricSdk34("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+}
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val copyRobolectricSdk by tasks.registering(Copy::class) {
+    from(robolectricSdk34, robolectricSdk35)
+    into(robolectricSdkDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricSdk)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.enabledSdks", "34,35")
+    systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
+    // Show test output and full stack traces in the CI log, which is all we can read from there.
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+    doFirst {
+        println("Robolectric jars: " + robolectricSdkDir.get().asFile.listFiles()?.joinToString { it.name })
+    }
+}

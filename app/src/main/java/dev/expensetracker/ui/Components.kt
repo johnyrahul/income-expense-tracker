@@ -36,6 +36,7 @@ import dev.expensetracker.parser.Categorizer
 
 val IncomeColor = Color(0xFF1B8A5A)
 val ExpenseColor = Color(0xFFC0392B)
+val InvestedColor = Color(0xFF2E6FB7)
 
 @Composable
 fun amountColor(isIncome: Boolean): Color = if (isIncome) IncomeColor else MaterialTheme.colorScheme.onSurface

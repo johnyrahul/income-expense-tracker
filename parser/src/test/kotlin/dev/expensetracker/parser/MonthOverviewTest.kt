@@ -1,0 +1,120 @@
+package dev.expensetracker.parser
+
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+
+class MonthOverviewTest {
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private var nextId = 1L
+
+    private fun at(date: String) = LocalDate.parse(date).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun e(
+        rupees: Long,
+        income: Boolean,
+        date: String,
+        category: String,
+        merchant: String = "",
+        savings: Boolean = false,
+    ) = OverviewEntry(nextId++, rupees * 100, income, at(date), category, merchant, savings)
+
+    @Test
+    fun investmentsAreNotSpendingAndRefundsReduceSpending() {
+        val list = listOf(
+            e(100_000, true, "2026-11-30", "Salary", "ACME LTD"),
+            e(5_000, false, "2026-11-05", "Investments", "BSE"),
+            e(2_000, false, "2026-11-06", "Shopping", "Amazon"),
+            e(500, true, "2026-11-07", "Refund", "Amazon"),
+            e(10_000, false, "2026-11-08", Categorizer.CARD_BILL),
+            e(10_000, true, "2026-11-08", Categorizer.CARD_BILL),
+        )
+        val t = MonthOverview.totals(list)
+        assertEquals(100_000_00L, t.incomePaise)
+        assertEquals(1_500_00L, t.spentPaise)
+        assertEquals(5_000_00L, t.investedPaise)
+        assertEquals(2, t.movedCount)
+        assertEquals((100_000 - 1_500 - 5_000) * 100L, t.leftOverPaise)
+    }
+
+    @Test
+    fun depositIntoSavingsAccountIsInvestedNotIncome() {
+        val debit = e(12_500, false, "2026-11-10", Categorizer.SELF_TRANSFER)
+        val credit = e(12_500, true, "2026-11-10", Categorizer.SELF_TRANSFER, savings = true)
+        val interest = e(800, true, "2026-11-30", "Interest", savings = true)
+        val t = MonthOverview.totals(listOf(debit, credit, interest))
+        assertEquals(12_500_00L, t.investedPaise)
+        assertEquals(800_00L, t.incomePaise)
+        assertEquals(0L, t.spentPaise)
+        assertEquals(1, t.movedCount)
+    }
+
+    @Test
+    fun savingsDepositPaidByAnInvestmentsDebitIsNotCountedTwice() {
+        val debit = e(12_500, false, "2026-11-10", "Investments")
+        val credit = e(12_500, true, "2026-11-11", Categorizer.SELF_TRANSFER, savings = true)
+        val t = MonthOverview.totals(listOf(debit, credit))
+        assertEquals(12_500_00L, t.investedPaise)
+    }
+
+    @Test
+    fun refundsNeverMakeSpendingNegative() {
+        val t = MonthOverview.totals(listOf(e(900, true, "2026-11-07", "Refund")))
+        assertEquals(0L, t.spentPaise)
+        assertEquals(0L, t.incomePaise)
+    }
+
+    @Test
+    fun currentMonthComparesWithSameDaysLastMonth() {
+        val prev = listOf(e(100, false, "2026-11-03", "Fuel"), e(100, false, "2026-11-05", "Fuel"), e(100, false, "2026-11-20", "Fuel"))
+        val window = MonthOverview.comparisonWindow(prev, YearMonth.of(2026, 12), LocalDate.of(2026, 12, 5), zone)
+        assertEquals(2, window.size)
+        val past = MonthOverview.comparisonWindow(prev, YearMonth.of(2026, 11), LocalDate.of(2026, 12, 5), zone)
+        assertEquals(3, past.size)
+    }
+
+    @Test
+    fun percentChange() {
+        assertEquals(50, MonthOverview.percentChange(150, 100))
+        assertEquals(-25, MonthOverview.percentChange(75, 100))
+        assertEquals(200, MonthOverview.percentChange(100, -100))
+        assertNull(MonthOverview.percentChange(100, 0))
+    }
+
+    @Test
+    fun usualSalaryDayFromLabelledSalary() {
+        val history = listOf(
+            e(100_000, true, "2026-08-29", "Salary", "ACME"),
+            e(100_000, true, "2026-09-30", "Salary", "ACME"),
+            e(100_000, true, "2026-10-31", "Salary", "ACME"),
+            e(100_000, true, "2026-11-28", "Salary", "ACME"),
+        )
+        assertEquals(30, MonthOverview.usualSalaryDay(history, zone))
+    }
+
+    @Test
+    fun unlabelledRecurringBigCreditIsTreatedAsSalary() {
+        val history = listOf(
+            e(80_000, true, "2026-09-01", "Other", "NEFT ACME PVT"),
+            e(80_000, true, "2026-10-01", "Other", "NEFT ACME PVT"),
+            e(80_000, true, "2026-11-02", "Other", "NEFT ACME PVT"),
+            e(20_000, true, "2026-11-15", "Other", "FRIEND"),
+        )
+        assertEquals(3, MonthOverview.salaryIds(history, zone).size)
+        assertEquals(1, MonthOverview.usualSalaryDay(history, zone))
+    }
+
+    @Test
+    fun noSalaryHintWithoutHistory() {
+        assertNull(MonthOverview.usualSalaryDay(listOf(e(100_000, true, "2026-11-30", "Salary")), zone))
+    }
+
+    @Test
+    fun ordinals() {
+        assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "30th", "31st"),
+            listOf(1, 2, 3, 4, 11, 12, 13, 21, 22, 30, 31).map(MonthOverview::ordinal))
+    }
+}
