@@ -1,17 +1,18 @@
 # Income Expense Tracker
 
 An Android app that tracks monthly income and expenses from bank SMS and Gmail alerts.
-All processing happens on the phone: no server, no cloud sync. The only network connections
-are Google sign-in and the Gmail API (read-only), and only if you connect Gmail.
+All processing happens on the phone: no server, no cloud sync. The only network connection
+is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
 
 ## Features
 
 - **Bank SMS import**: reads debit/credit/UPI/card alerts from your SMS inbox (last 6 months on the
   first scan) and picks up new ones as they arrive. Messages from personal phone numbers, OTPs,
   bill reminders, offers and failed transactions are ignored.
-- **Gmail import**: sign in with Google (Gmail read-only scope); the app fetches alert emails with
-  the Gmail API every 6 hours and parses them on the phone. Works with Advanced Protection accounts
-  (no app passwords). See [Gmail setup](#gmail-setup). The same payment reported by SMS and email is counted once.
+- **Gmail import**: connect with your Gmail address and a Google app password. The app reads bank
+  and card alert emails over IMAP (read-only, from All Mail, so filtered alerts are found too) when
+  you open it and every 2 hours, and parses them on the phone. See [Gmail setup](#gmail-setup).
+  The same payment reported by SMS and email is counted once.
 - **Multiple accounts and credit cards**: created automatically from the bank and last digits in each alert.
   Rename them in Settings and filter the summary by account.
 - **Auto-categories with you in the loop**: transactions are categorized by merchant. When the app isn't
@@ -46,7 +47,7 @@ and adjust `TransactionParser.kt` until it passes.
 | Build | Gradle 8.11, AGP 8.7, version catalog (`gradle/libs.versions.toml`) | |
 | Min Android | 8.0 (API 26), targets API 35 | Covers nearly all phones in use today |
 | Background work | WorkManager | Gmail sync and the daily reminder survive restarts |
-| Email | Google Play services Authorization API + Gmail REST API | Read-only Gmail access from the phone, no server, no stored passwords |
+| Email | JavaMail for Android (IMAP) + Gmail app password | Read-only Gmail access from the phone, no server or Cloud project; the password is encrypted with an Android Keystore key |
 | CI | GitHub Actions | Tests, builds an APK, and smoke-tests it on an emulator with sample bank SMS |
 
 Amounts are stored as whole paise (`Long`) to avoid rounding errors.
@@ -104,7 +105,7 @@ Or open the folder in Android Studio and press Run with the phone connected.
 ## First run on your phone
 
 1. Open **Settings** (gear icon) > **Allow SMS access**. The app scans the last 6 months of bank SMS.
-2. Optional: connect Gmail. Do the one-time [Gmail setup](#gmail-setup), then **Settings > Sign in with Google**.
+2. Connect Gmail: create an app password (see [Gmail setup](#gmail-setup)), then in **Settings > Gmail** enter your address and the app password and tap **Connect**.
 3. Allow notifications when asked, for the daily cash reminder.
 4. Back on the home screen, review anything flagged "Review".
 
@@ -113,31 +114,22 @@ To test parsing without waiting for real alerts, on an emulator run
 
 ## Gmail setup
 
-The app reads Gmail through your own Google Cloud project, so no third party is involved.
-Google identifies the app by its package name and signing key (SHA-1); there is no client ID in the code.
+The app logs in to Gmail over IMAP with an **app password**, a 16-letter password Google
+creates for one app. Your normal Gmail password is never used.
 
-1. [console.cloud.google.com](https://console.cloud.google.com): create a project (e.g. "Expense Tracker").
-2. **APIs & Services > Library**: enable **Gmail API**.
-3. **Google Auth Platform > Branding** (older UI: "OAuth consent screen"): user type **External**, fill in app name and your email.
-4. **Audience**: keep publishing status **Testing**, add your Gmail address under **Test users**.
-5. **Data access**: add scope `https://www.googleapis.com/auth/gmail.readonly`.
-6. **Clients > Create client > Android**, package `dev.expensetracker`, one client per signing key:
-   - Debug/test builds (the key in `app/debug.keystore`):
-     SHA-1 `C9:59:CC:35:07:10:E0:02:50:02:C7:FE:40:AE:FC:C9:6E:B6:AE:94`
-   - Release builds: SHA-1 of your upload key:
-     `keytool -list -v -keystore <your-upload-key>.jks | grep SHA1`
-   - If you publish on Google Play with Play App Signing, also add the **app signing key** SHA-1
-     from Play Console > Setup > App signing.
-7. In the app: **Settings > Sign in with Google**, pick your account, allow "Read your email".
+1. Your Google account needs **2-Step Verification** on.
+2. Go to [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
+   (the app has a **Create an app password** button), name it e.g. "Expense Tracker", and copy the password.
+3. In the app: **Settings > Gmail**, enter your Gmail address and the app password, tap **Connect**.
+   The app checks the login first, then reads the last 6 months of alerts.
 
 Notes:
-- In **Testing** mode Google expires the grant after about 7 days. The app then shows a
-  "Gmail sign-in expired" banner; tap it and sign in again. Publishing the app (verification
-  for the restricted Gmail scope) removes the weekly expiry.
-- With **Advanced Protection**, Google may block sign-in to unverified apps. If so, the app shows
-  Google's error; there is no workaround other than app verification.
-- Errors the app explains: wrong SHA-1/package ("Google doesn't recognise this app"),
-  Gmail API not enabled, not a test user.
+- The mailbox is opened read-only: nothing is marked read, moved or deleted.
+- The password is stored encrypted with a key kept in the Android Keystore, and is left out of backups.
+  **Disconnect Gmail** removes it from the phone; delete it on the app passwords page to revoke it.
+- If Gmail stops accepting the password (revoked or changed), the app shows a "Gmail login failed"
+  banner. Enter a new app password in Settings.
+- Alerts are found by subject words (debited, credited, transaction, UPI, …) or a bank / card issuer sender.
 
 ## Release builds (for Google Play)
 

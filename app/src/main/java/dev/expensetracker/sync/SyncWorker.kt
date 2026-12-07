@@ -13,14 +13,14 @@ import androidx.work.WorkerParameters
 import dev.expensetracker.ExpenseTrackerApp
 import java.util.concurrent.TimeUnit
 
-/** Background catch-up: rescans the SMS inbox and pulls new Gmail alerts every few hours. */
+/** Background catch-up: rescans the SMS inbox and pulls new Gmail alerts every 2 hours. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as ExpenseTrackerApp
         app.smsImporter.scanInbox()
         if (app.settings.gmailConnected) {
             val r = app.gmailImporter.sync()
-            // A sign-in prompt can't be shown from the background; the app shows a banner instead.
+            // A rejected password needs the user; the app shows a banner instead of retrying.
             if (r.error != null && !r.needsSignIn && runAttemptCount < 2) return Result.retry()
         }
         return Result.success()
@@ -31,10 +31,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val NOW = "sync-now"
 
         fun schedule(context: Context) {
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
 
         fun runNow(context: Context) {

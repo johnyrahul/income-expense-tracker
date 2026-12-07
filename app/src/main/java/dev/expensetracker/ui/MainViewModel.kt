@@ -1,8 +1,6 @@
 package dev.expensetracker.ui
 
 import android.app.Application
-import android.app.PendingIntent
-import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,7 +18,6 @@ import dev.expensetracker.parser.OverviewTotals
 import dev.expensetracker.parser.CsvCodec
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.sync.GmailImporter
-import dev.expensetracker.sync.GoogleAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -373,50 +370,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val gmail: StateFlow<GmailUi> = _gmail.asStateFlow()
     fun refreshGmailState(activity: String? = null) { _gmail.value = gmailSnapshot(activity) }
 
-    /** Set when Google needs to show its sign-in/consent screen; the UI launches it. */
-    private val _signInIntent = MutableStateFlow<PendingIntent?>(null)
-    val signInIntent: StateFlow<PendingIntent?> = _signInIntent.asStateFlow()
-    fun signInLaunched() { _signInIntent.value = null }
-
     private fun gmailFailed(message: String) {
         settings.recordGmailError(message)
         refreshGmailState()
         _message.value = message
     }
 
-    fun startGmailSignIn() = runBusy {
-        refreshGmailState("Opening Google sign-in…")
-        when (val r = app.googleAuth.authorize()) {
-            is GoogleAuth.Result.Token -> finishSignIn(r.accessToken)
-            is GoogleAuth.Result.NeedsUser -> {
-                refreshGmailState("Waiting for you to pick an account…")
-                _signInIntent.value = r.pendingIntent
-            }
-            is GoogleAuth.Result.Failed -> gmailFailed(r.message)
+    /**
+     * Connects Gmail with an app password: checks the login first, and only then saves the
+     * address and (encrypted) password and fetches alerts.
+     */
+    fun connectGmail(address: String, appPassword: String) = runBusy {
+        val email = address.trim()
+        if (email.isBlank() || appPassword.isBlank()) {
+            gmailFailed("Enter your Gmail address and an app password.")
+            return@runBusy
         }
-    }
-
-    fun onSignInResult(resultCode: Int, data: Intent?) = runBusy {
-        refreshGmailState("Checking Google's answer…")
-        when (val r = app.googleAuth.resultFromIntent(resultCode, data)) {
-            is GoogleAuth.Result.Token -> finishSignIn(r.accessToken)
-            is GoogleAuth.Result.NeedsUser -> gmailFailed("Sign-in wasn't completed. Tap Sign in with Google to try again.")
-            is GoogleAuth.Result.Failed -> gmailFailed(r.message)
+        refreshGmailState("Logging in to Gmail…")
+        app.gmailImporter.testLogin(email, appPassword)?.let {
+            gmailFailed(it)
+            return@runBusy
         }
-    }
-
-    private suspend fun finishSignIn(token: String) {
-        refreshGmailState("Signed in. Checking Gmail access…")
-        val email = try {
-            app.gmailImporter.profileEmail(token)
-        } catch (e: GmailImporter.GmailApiException) {
-            gmailFailed(app.gmailImporter.explain(e))
-            return
-        } catch (e: java.io.IOException) {
-            gmailFailed("Couldn't reach Gmail: ${e.message}")
-            return
+        if (email != settings.gmailAddress) {
+            // Another mailbox: read its whole lookback window.
+            settings.lastEmailScan = 0
         }
         settings.gmailAddress = email
+        settings.gmailAppPassword = appPassword
         settings.gmailNeedsSignIn = false
         settings.clearGmailError()
         _message.value = "Connected $email. Fetching bank alerts…"
@@ -425,6 +405,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnectGmail() {
         settings.gmailAddress = ""
+        settings.gmailAppPassword = ""
         settings.gmailNeedsSignIn = false
         settings.lastEmailStatus = ""
         settings.lastEmailScan = 0
@@ -433,10 +414,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settings.lastEmailScanned = 0
         settings.clearGmailError()
         refreshGmailState()
-        _message.value = "Gmail disconnected. To fully revoke access, remove the app at myaccount.google.com/permissions."
+        _message.value = "Gmail disconnected and the app password removed from this phone. You can also delete it at myaccount.google.com/apppasswords."
     }
 
     fun syncGmail() = runBusy { syncGmailInternal() }
+
+    /** Fetches new alerts when the app opens, if Gmail wasn't checked in the last 10 minutes. */
+    fun syncGmailIfStale() {
+        if (!settings.gmailConnected || settings.gmailNeedsSignIn) return
+        if (System.currentTimeMillis() - settings.lastEmailCheckAt < 10 * 60 * 1000L) return
+        viewModelScope.launch {
+            refreshGmailState("Fetching bank alert emails…")
+            app.gmailImporter.sync()
+            refreshGmailState()
+        }
+    }
 
     private suspend fun syncGmailInternal() {
         refreshGmailState("Fetching bank alert emails…")

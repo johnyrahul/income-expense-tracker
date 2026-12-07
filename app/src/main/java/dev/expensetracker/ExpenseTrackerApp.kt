@@ -6,7 +6,6 @@ import dev.expensetracker.data.Settings
 import dev.expensetracker.data.TransactionRepository
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.sync.GmailImporter
-import dev.expensetracker.sync.GoogleAuth
 import dev.expensetracker.sync.SmsImporter
 import dev.expensetracker.sync.SyncWorker
 
@@ -16,8 +15,7 @@ class ExpenseTrackerApp : Application() {
     val settings by lazy { Settings(this) }
     val repository by lazy { TransactionRepository(database) }
     val smsImporter by lazy { SmsImporter(this, repository, settings) }
-    val googleAuth by lazy { GoogleAuth(this) }
-    val gmailImporter by lazy { GmailImporter(repository, settings, googleAuth) }
+    val gmailImporter by lazy { GmailImporter(repository, settings) }
 
     override fun onCreate() {
         super.onCreate()

@@ -7,6 +7,10 @@ plugins {
 }
 
 android {
+    packaging {
+        // JavaMail ships these files in more than one jar.
+        resources.excludes += setOf("META-INF/NOTICE.md", "META-INF/LICENSE.md", "META-INF/DEPENDENCIES")
+    }
     namespace = "dev.expensetracker"
     compileSdk = 35
 
@@ -87,8 +91,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.play.services.auth)
-    implementation(libs.kotlinx.coroutines.play.services)
+    // IMAP client for reading Gmail with an app password.
+    implementation(libs.android.mail)
+    implementation(libs.android.activation)
     implementation(project(":parser"))
     debugImplementation(libs.androidx.ui.tooling)
 

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
@@ -95,6 +98,10 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
         ) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
+            Section("Gmail")
+            GmailSection(vm, busy, context)
+
+            HorizontalDivider()
             Section("Bank SMS")
             if (smsGranted) {
                 // Re-read after each scan (busy flips back to false).
@@ -114,9 +121,6 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
                     smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                 }) { Text("Allow SMS access") }
             }
-
-            // Gmail import is parked (Google blocks unverified apps on Advanced Protection accounts);
-            // GmailSection stays for when it's picked up again.
 
             HorizontalDivider()
             Section("Daily cash reminder")
@@ -191,41 +195,70 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
 @Composable
 private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.content.Context) {
     val gmail by vm.gmail.collectAsStateWithLifecycle()
-    val pending by vm.signInIntent.collectAsStateWithLifecycle()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        vm.onSignInResult(result.resultCode, result.data)
-    }
-    LaunchedEffect(pending) {
-        pending?.let {
-            vm.signInLaunched()
-            launcher.launch(IntentSenderRequest.Builder(it.intentSender).build())
-        }
-    }
+    // The form shows until Gmail is connected, and again when Gmail rejects the saved password.
+    var editing by remember { mutableStateOf(false) }
+    val showForm = gmail.email.isBlank() || gmail.needsSignIn || editing
 
     GmailStatus(gmail)
 
-    if (gmail.email.isNotBlank()) {
-        if (gmail.needsSignIn) {
-            Text(
-                "Google needs you to sign in again (this happens about once a week while the Cloud project is in Testing mode).",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Button(onClick = vm::startGmailSignIn, enabled = !busy) { Text("Sign in again") }
-        } else {
-            OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
+    if (gmail.email.isNotBlank() && gmail.needsSignIn) {
+        Text(
+            "Gmail no longer accepts the saved app password (it may have been revoked). Create a new one and enter it below.",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (showForm) {
+        var address by remember(gmail.email) { mutableStateOf(gmail.email) }
+        var password by remember { mutableStateOf("") }
+        var visible by remember { mutableStateOf(false) }
+        if (gmail.email.isBlank()) {
+            Hint("Reads bank and card alert emails from your Gmail with an app password. The mailbox is opened read-only and emails are parsed on this phone only.")
         }
-        TextButton(onClick = vm::disconnectGmail) { Text("Disconnect") }
-        Hint("New alerts are also fetched automatically every few hours.")
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            label = { Text("Gmail address") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth().testTag("gmailAddress"),
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("App password") },
+            singleLine = true,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            trailingIcon = {
+                TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("gmailPassword"),
+        )
+        Hint("Not your Gmail password: a 16-letter app password from your Google account (needs 2-Step Verification).")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    vm.connectGmail(address, password)
+                    password = ""
+                    editing = false
+                },
+                enabled = !busy && address.isNotBlank() && password.isNotBlank(),
+            ) { Text("Connect") }
+            TextButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
+            }) { Text("Create an app password") }
+        }
+        if (editing) TextButton(onClick = { editing = false }) { Text("Cancel") }
     } else {
-        Hint("Sign in with Google to let the app read bank alert emails (read-only). Emails are downloaded and parsed on this phone only.")
-        Hint("Needs a Google Cloud project with the Gmail API enabled and an Android OAuth client for this app. See \"Gmail setup\" in the project README.")
-        Button(onClick = vm::startGmailSignIn, enabled = !busy) { Text("Sign in with Google") }
-        TextButton(onClick = {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/johnyrahul/income-expense-tracker#gmail-setup")),
-            )
-        }) { Text("Open setup guide") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
+            TextButton(onClick = { editing = true }) { Text("Change password") }
+        }
+        Hint("New alerts are also fetched when you open the app and every couple of hours.")
+    }
+    if (gmail.email.isNotBlank()) {
+        TextButton(onClick = vm::disconnectGmail) { Text("Disconnect Gmail") }
     }
 }
 
@@ -235,7 +268,7 @@ private fun GmailStatus(gmail: MainViewModel.GmailUi) {
     Card(Modifier.fillMaxWidth().testTag("gmailStatus")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (gmail.email.isNotBlank()) "Signed in as ${gmail.email}" else "Not signed in",
+                if (gmail.email.isNotBlank()) "Connected: ${gmail.email}" else "Not connected",
                 style = MaterialTheme.typography.bodyMedium,
             )
             gmail.activity?.let {
