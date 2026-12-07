@@ -94,8 +94,13 @@ wait_for "₹85,000"
 wait_for "₹1,824"
 
 open_screen "Settings" "SMS (turned off)"; shot 2-settings; alive "settings"
-# The compare button sits below the Gmail form: scroll it into view.
-adb shell input swipe 540 1500 540 700 300; sleep 2
+# The compare button sits below the Gmail form: scroll until it is on screen.
+read -r W H <<<"$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')"
+echo "screen ${W}x${H}"
+for _ in 1 2 3 4; do
+  screen_has 'resource-id="openCompare"' && break
+  adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 500; sleep 2
+done
 # SMS vs Gmail: 1 in both (Swiggy), 2 only in SMS, 1 only in Gmail.
 open_screen "openCompare" "compareList"; wait_for "Gmail found 1 of the 3 SMS transactions, plus 1 that SMS missed."
 shot 2b-compare; alive "compare"
