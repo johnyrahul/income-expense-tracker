@@ -93,7 +93,9 @@ open_screen() {
 wait_for "₹85,000"
 wait_for "₹1,824"
 
-open_screen "Settings" "Compare SMS and Gmail"; shot 2-settings; alive "settings"
+open_screen "Settings" "SMS (turned off)"; shot 2-settings; alive "settings"
+# The compare button sits below the Gmail form: scroll it into view.
+adb shell input swipe 540 1500 540 700 300; sleep 2
 # SMS vs Gmail: 1 in both (Swiggy), 2 only in SMS, 1 only in Gmail.
 open_screen "openCompare" "compareList"; wait_for "Gmail found 1 of the 3 SMS transactions, plus 1 that SMS missed."
 shot 2b-compare; alive "compare"
