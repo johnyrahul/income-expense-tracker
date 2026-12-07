@@ -114,6 +114,19 @@ fun SummaryScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 96.dp),
         ) {
+            if (gmail.activity != null) {
+                item {
+                    // Live Gmail sync progress: a bar once the number of emails is known.
+                    if (gmail.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { gmail.done.toFloat() / gmail.total },
+                            modifier = Modifier.fillMaxWidth().testTag("syncProgress"),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().testTag("syncProgress"))
+                    }
+                }
+            }
             item {
                 MonthHeader(summary.month, vm::previousMonth, vm::nextMonth)
             }
@@ -432,7 +445,7 @@ private fun CategoryBar(c: CategoryTotal, total: Long) {
 /** Under the title: when Gmail was last checked, or that it's being checked now. */
 private fun gmailSyncLine(g: MainViewModel.GmailUi): String? = when {
     g.email.isBlank() || g.needsSignIn -> null
-    g.activity != null -> "Syncing Gmail…"
+    g.activity != null -> g.activity
     g.lastCheckAt > 0 -> "Gmail synced ${formatWhen(g.lastCheckAt)}"
     else -> "Gmail not synced yet"
 }

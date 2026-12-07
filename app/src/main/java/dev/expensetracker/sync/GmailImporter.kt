@@ -7,6 +7,9 @@ import dev.expensetracker.data.Sources
 import dev.expensetracker.data.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,6 +50,9 @@ class GmailImporter(
 ) {
     data class Result(val added: Int, val scanned: Int, val error: String?, val needsSignIn: Boolean = false)
 
+    /** What a running sync is doing, for the progress shown in the app. [total] is 0 until known. */
+    data class Progress(val stage: String, val done: Int = 0, val total: Int = 0)
+
     /**
      * Checks an address and app password by logging in. Returns null when it works, otherwise a
      * message for the user.
@@ -74,9 +80,14 @@ class GmailImporter(
             // Another sync finished while this one waited (app open and the background job at
             // once): don't log in again straight away, which Gmail may refuse.
             lastResult?.takeIf { lastFinishedAt >= askedAt }?.let { return@withLock it }
-            syncLocked().also {
-                lastResult = it
-                lastFinishedAt = System.currentTimeMillis()
+            try {
+                _progress.value = Progress("Connecting to Gmail…")
+                syncLocked().also {
+                    lastResult = it
+                    lastFinishedAt = System.currentTimeMillis()
+                }
+            } finally {
+                _progress.value = null
             }
         }
     }
@@ -118,6 +129,7 @@ class GmailImporter(
             // 1. Find the alert emails and keep the ones not imported yet, by UID.
             val pending = ArrayList<Pair<Long, String>>()
             withRetries("search") { withMailbox(address, password) { folder ->
+                _progress.value = Progress("Looking for bank alert emails…")
                 pending.clear()
                 scanned = 0
                 val found = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
@@ -128,6 +140,7 @@ class GmailImporter(
                 val uids = folder as UIDFolder
                 for (msg in found) {
                     scanned++
+                    if (scanned % 100 == 0) _progress.value = Progress("Checking emails", scanned, found.size)
                     val key = "email:" + messageKey(msg, folder)
                     if (!repo.messageAlreadyImported(key)) pending += uids.getUID(msg) to key
                 }
@@ -152,7 +165,8 @@ class GmailImporter(
                                 add(FetchProfile.Item.ENVELOPE)
                                 add(FetchProfile.Item.CONTENT_INFO)
                             })
-                            for (msg in msgs) {
+                            for ((i, msg) in msgs.withIndex()) {
+                                _progress.value = Progress("Reading emails", next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
                                 if (ingest(msg, key)) added++
                             }
@@ -164,6 +178,7 @@ class GmailImporter(
                     val wait = RECONNECT_WAITS_SECONDS[reconnects++]
                     // Wait before logging in again: an instant retry fails the same way.
                     Log.w(TAG, "connection lost at ${next}/${pending.size} (${causes(e)}), reconnecting in ${wait}s ($reconnects)")
+                    _progress.value = Progress("Gmail dropped the connection, trying again in ${wait}s", next, pending.size)
                     delay(wait * 1000L)
                 }
             }
@@ -211,6 +226,7 @@ class GmailImporter(
                 if (e is AuthenticationFailedException || !isConnectionLoss(e) || attempt >= 3) throw e
                 val wait = RECONNECT_WAITS_SECONDS[attempt++]
                 Log.w(TAG, "$what failed (${causes(e)}), retrying in ${wait}s")
+                _progress.value = Progress("Couldn't reach Gmail, trying again in ${wait}s")
                 delay(wait * 1000L)
             }
         }
@@ -309,6 +325,9 @@ class GmailImporter(
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
+        private val _progress = MutableStateFlow<Progress?>(null)
+        /** The running sync's progress (app open, button or background job), or null when idle. */
+        val progress: StateFlow<Progress?> = _progress.asStateFlow()
 
         const val LOGIN_REJECTED =
             "Gmail rejected the login. Check the address, and use an app password (not your normal Gmail password)."
