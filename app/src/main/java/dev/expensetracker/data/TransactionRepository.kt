@@ -41,6 +41,39 @@ class TransactionRepository(private val db: AppDatabase) {
         txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey) || txns.wasMatched(sourceKey) ||
             txns.wasRead(sourceKey)
 
+    /**
+     * An email transaction stored with little more than its subject (earlier builds couldn't read
+     * some emails' bodies), which the user hasn't edited: worth reading again.
+     */
+    suspend fun emailBodyMissing(sourceKey: String): Boolean {
+        val t = txns.getBySourceKey(sourceKey) ?: return false
+        return t.source == Sources.EMAIL && !t.userSet && t.rawText.length < SHORT_EMAIL_TEXT
+    }
+
+    /**
+     * Updates an email transaction with the full text of its email: payee, reference and, if the
+     * user hasn't confirmed it, the category. Amount, date and account are kept.
+     */
+    suspend fun refreshEmailText(sourceKey: String, text: String, sender: String?): Boolean = db.withTransaction {
+        val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
+        if (t.userSet || t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
+        val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
+        if (parsed.amountPaise != t.amountPaise) return@withTransaction false
+        val merchant = parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
+        val (category, confident) = categorize(parsed.copy(merchant = merchant), text)
+        val recategorize = t.needsReview || t.merchant.isBlank()
+        txns.update(
+            t.copy(
+                rawText = text,
+                merchant = merchant,
+                reference = t.reference.ifBlank { parsed.reference.orEmpty() },
+                category = if (recategorize) category else t.category,
+                needsReview = if (recategorize) !confident else t.needsReview,
+            ),
+        )
+        true
+    }
+
     /** Remembers that an email was downloaded and parsed, so it is never downloaded again. */
     suspend fun markEmailRead(sourceKey: String) = txns.markRead(ReadEmail(sourceKey, System.currentTimeMillis()))
 
@@ -413,6 +446,9 @@ class TransactionRepository(private val db: AppDatabase) {
     }
 
     companion object {
+        /** Email text shorter than this is probably the subject alone. */
+        private const val SHORT_EMAIL_TEXT = 200
+
         private const val DAY = 24 * 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")

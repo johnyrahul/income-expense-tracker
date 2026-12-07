@@ -97,8 +97,11 @@ class GmailImporter(
         if (settings.emailRescanVersion < EMAIL_RESCAN_VERSION) {
             // Earlier builds marked a scan done even when email bodies couldn't be read: read the
             // whole window again. Emails already imported are skipped without downloading them.
+            // Version 1: read everything again (bodies were skipped). Version 2: re-read only the
+            // emails stored without their body (some bank emails' text wasn't found).
+            if (settings.emailRescanVersion < 1) repo.forgetReadEmails()
             settings.lastEmailScan = 0
-            repo.forgetReadEmails()
+            settings.emailBodyRefreshPending = true
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
         }
         val r = withContext(Dispatchers.IO) { syncInternal() }
@@ -129,9 +132,13 @@ class GmailImporter(
         return try {
             // 1. Find the alert emails and keep the ones not imported yet, by UID.
             val pending = ArrayList<Pair<Long, String>>()
+            // Emails already stored without their body, read again to fill it in.
+            val refresh = HashSet<String>()
+            val refreshBodies = settings.emailBodyRefreshPending
             withRetries("search") { withMailbox(address, password) { folder ->
                 _progress.value = Progress("Looking for bank alert emails…")
                 pending.clear()
+                refresh.clear()
                 scanned = 0
                 val found = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
                 folder.fetch(found, FetchProfile().apply {
@@ -143,7 +150,12 @@ class GmailImporter(
                     scanned++
                     if (scanned % 100 == 0) _progress.value = Progress("Checking emails", scanned, found.size)
                     val key = "email:" + messageKey(msg, folder)
-                    if (!repo.messageAlreadyImported(key)) pending += uids.getUID(msg) to key
+                    if (!repo.messageAlreadyImported(key)) {
+                        pending += uids.getUID(msg) to key
+                    } else if (refreshBodies && repo.emailBodyMissing(key)) {
+                        pending += uids.getUID(msg) to key
+                        refresh += key
+                    }
                 }
             } }
             settings.gmailNeedsSignIn = false
@@ -169,7 +181,7 @@ class GmailImporter(
                             for ((i, msg) in msgs.withIndex()) {
                                 _progress.value = Progress("Reading emails", next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
-                                if (ingest(msg, key)) added++
+                                if (ingest(msg, key, refresh = key in refresh)) added++
                             }
                             next += batch.size
                         }
@@ -185,6 +197,10 @@ class GmailImporter(
             }
             // Only a complete pass moves the window on, so nothing is skipped for good.
             settings.lastEmailScan = startedAt
+            if (refreshBodies) {
+                Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
+                settings.emailBodyRefreshPending = false
+            }
             settings.lastEmailStatus = "OK, checked $scanned emails"
             Result(added, scanned, null)
         } catch (e: AuthenticationFailedException) {
@@ -267,7 +283,7 @@ class GmailImporter(
         msg.getHeader("Message-ID")?.firstOrNull()?.trim()
             ?: "uid:${(folder as? UIDFolder)?.getUID(msg)}:${msg.receivedDate?.time}"
 
-    private suspend fun ingest(msg: Message, key: String): Boolean {
+    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false): Boolean {
         val from = (msg.from?.firstOrNull() as? InternetAddress)?.address
         val body = try {
             extractText(msg)
@@ -278,9 +294,19 @@ class GmailImporter(
             Log.w(TAG, "couldn't read body of an email from ${(msg.from?.firstOrNull() as? InternetAddress)?.address?.substringAfter('@')}: $e")
             ""
         }
+        if (body.isBlank()) {
+            // Say which kind of email this was (structure only, no content) so it can be fixed.
+            Log.w(TAG, "no body text in an email from ${from?.substringAfter('@')}: ${structure(msg)}")
+        }
         // Alert details are near the top; footers often carry promo text that confuses parsing.
-        val text = "${msg.subject.orEmpty()}. ${body.take(900)}"
+        // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
+        val text = "${msg.subject.orEmpty()}. ${body.take(BODY_CHARS)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
+        if (refresh) {
+            val updated = repo.refreshEmailText(key, text, from)
+            Log.i(TAG, "re-read email ${if (updated) "updated" else "unchanged"} (body ${body.length} chars)")
+            return false
+        }
         val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key)
         // Read once: a later sync (or one resuming after a dropped connection) skips it.
         repo.markEmailRead(key)
@@ -303,29 +329,15 @@ class GmailImporter(
         return session.getStore("imaps").apply { connect(HOST, address.trim(), password.filterNot { it.isWhitespace() }) }
     }
 
-    private fun extractText(part: Part): String = when {
-        part.isMimeType("text/plain") -> part.content as? String ?: ""
-        part.isMimeType("text/html") -> htmlToText(part.content as? String ?: "")
-        part.isMimeType("multipart/alternative") -> {
-            val mp = part.content as Multipart
-            val parts = (0 until mp.count).map { mp.getBodyPart(it) }
-            // Prefer the plain-text version when the email has both.
-            (parts.firstOrNull { it.isMimeType("text/plain") } ?: parts.firstOrNull())?.let { extractText(it) } ?: ""
-        }
-        part.isMimeType("multipart/*") -> {
-            val mp = part.content as Multipart
-            (0 until mp.count).joinToString(" ") { extractText(mp.getBodyPart(it)) }
-        }
-        else -> ""
-    }
-
     companion object {
         private const val HOST = "imap.gmail.com"
         private const val BATCH = 50
+        /** Body characters kept for parsing. */
+        private const val BODY_CHARS = 1500
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
-        private const val EMAIL_RESCAN_VERSION = 1
+        private const val EMAIL_RESCAN_VERSION = 2
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
@@ -355,8 +367,60 @@ class GmailImporter(
             .replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</tr>"), "\n")
             .replace(Regex("<[^>]+>"), " ")
             .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#8377;", "₹").replace("&#x20B9;", "₹")
-            .replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&rsquo;", "'")
+            .replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: " " }
+            .replace(Regex("(?i)&#x([0-9a-f]+);")) { m -> m.groupValues[1].toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: " " }
             .replace(Regex("\\s+"), " ")
             .trim()
+
+        /**
+         * The readable text of an email. Takes the richer of the plain-text and HTML versions (some
+         * banks send an empty plain-text part next to the real HTML one), and reads a part's raw
+         * bytes when JavaMail can't decode it as a String (unusual charsets).
+         */
+        internal fun extractText(part: Part): String = when {
+            part.isMimeType("text/plain") -> partText(part)
+            part.isMimeType("text/html") -> htmlToText(partText(part))
+            part.isMimeType("multipart/alternative") -> {
+                val mp = part.content as Multipart
+                val texts = (0 until mp.count).map { extractText(mp.getBodyPart(it)) }
+                // Prefer plain text when it says as much as the HTML; otherwise the longer one.
+                val plain = (0 until mp.count).firstOrNull { mp.getBodyPart(it).isMimeType("text/plain") }?.let { texts[it] }.orEmpty()
+                val best = texts.maxByOrNull { it.length }.orEmpty()
+                if (plain.isNotBlank() && plain.length * 2 >= best.length) plain else best
+            }
+            part.isMimeType("multipart/*") -> {
+                val mp = part.content as Multipart
+                (0 until mp.count).joinToString(" ") { extractText(mp.getBodyPart(it)) }.trim()
+            }
+            // A bank alert sent as a forwarded/attached email.
+            part.isMimeType("message/rfc822") -> (part.content as? Part)?.let { extractText(it) }.orEmpty()
+            else -> ""
+        }
+
+        private fun partText(part: Part): String {
+            when (val c = part.content) {
+                is String -> return c
+                is java.io.InputStream -> {
+                    val bytes = c.use { it.readBytes() }
+                    val charset = runCatching {
+                        javax.mail.internet.ContentType(part.contentType).getParameter("charset")
+                            ?.let { java.nio.charset.Charset.forName(it) }
+                    }.getOrNull() ?: Charsets.UTF_8
+                    return String(bytes, charset)
+                }
+                else -> return ""
+            }
+        }
+
+        /** "multipart/alternative[text/plain(0), text/html(5120)]": types and sizes only, for the log. */
+        private fun structure(part: Part): String = runCatching {
+            if (part.isMimeType("multipart/*")) {
+                val mp = part.content as Multipart
+                part.contentType.substringBefore(';') + (0 until mp.count).joinToString(", ", "[", "]") { structure(mp.getBodyPart(it)) }
+            } else {
+                "${part.contentType.substringBefore(';').trim()}(${part.size})"
+            }
+        }.getOrElse { "? (${it.javaClass.simpleName})" }
     }
 }
