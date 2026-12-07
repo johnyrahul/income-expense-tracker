@@ -123,6 +123,15 @@ interface TxnDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addMatch(match: SourceMatch)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun markRead(email: ReadEmail)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM read_emails WHERE sourceKey = :key)")
+    suspend fun wasRead(key: String): Boolean
+
+    @Query("DELETE FROM read_emails")
+    suspend fun clearRead()
+
     @Query("SELECT EXISTS(SELECT 1 FROM source_matches WHERE sourceKey = :key)")
     suspend fun wasMatched(key: String): Boolean
 

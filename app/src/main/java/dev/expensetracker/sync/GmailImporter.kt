@@ -98,6 +98,7 @@ class GmailImporter(
             // Earlier builds marked a scan done even when email bodies couldn't be read: read the
             // whole window again. Emails already imported are skipped without downloading them.
             settings.lastEmailScan = 0
+            repo.forgetReadEmails()
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
         }
         val r = withContext(Dispatchers.IO) { syncInternal() }
@@ -280,7 +281,10 @@ class GmailImporter(
         // Alert details are near the top; footers often carry promo text that confuses parsing.
         val text = "${msg.subject.orEmpty()}. ${body.take(900)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
-        return repo.ingestMessage(text, from, time, Sources.EMAIL, key)
+        val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key)
+        // Read once: a later sync (or one resuming after a dropped connection) skips it.
+        repo.markEmailRead(key)
+        return added
     }
 
     private fun connect(address: String, password: String): Store {
