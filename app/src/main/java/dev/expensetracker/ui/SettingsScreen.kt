@@ -239,7 +239,13 @@ private fun GmailStatus(gmail: MainViewModel.GmailUi) {
             gmail.activity?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(it, style = MaterialTheme.typography.bodySmall)
+                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("gmailProgress"))
+                }
+                if (gmail.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { gmail.done.toFloat() / gmail.total },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
             if (gmail.lastCheckAt > 0) {

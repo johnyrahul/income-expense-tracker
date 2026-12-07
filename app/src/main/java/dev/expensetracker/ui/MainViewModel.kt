@@ -114,6 +114,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings = app.settings
 
     init {
+        // When any sync ends (also a background one), show its new counts and time.
+        viewModelScope.launch {
+            var running = false
+            GmailImporter.progress.collect { p ->
+                if (running && p == null) refreshGmailState()
+                running = p != null
+            }
+        }
         loadCustomCategories()
     }
 
@@ -392,6 +400,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val lastErrorAt: Long,
         /** What is happening right now ("Signing in…", "Fetching emails…"), or null. */
         val activity: String? = null,
+        /** Emails done and total while a sync is reading them (total 0 when not known). */
+        val done: Int = 0,
+        val total: Int = 0,
     )
 
     private fun gmailSnapshot(activity: String? = null) = GmailUi(
@@ -405,7 +416,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         activity = activity,
     )
     private val _gmail = MutableStateFlow(gmailSnapshot())
-    val gmail: StateFlow<GmailUi> = _gmail.asStateFlow()
+    /** Gmail status, with the live progress of any running sync (including background ones). */
+    val gmail: StateFlow<GmailUi> = combine(_gmail, GmailImporter.progress) { g, p ->
+        if (p == null) g else g.copy(activity = progressText(p), done = p.done, total = p.total)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _gmail.value)
+
+    private fun progressText(p: GmailImporter.Progress): String =
+        if (p.total > 0) "${p.stage}: ${"%,d".format(p.done)} of ${"%,d".format(p.total)}" else p.stage
     fun refreshGmailState(activity: String? = null) { _gmail.value = gmailSnapshot(activity) }
 
     private fun gmailFailed(message: String) {
