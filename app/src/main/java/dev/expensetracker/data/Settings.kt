@@ -4,14 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-/** Small key-value settings. No passwords or tokens are stored: Google Play services holds the sign-in. */
+/** Small key-value settings. The Gmail app password is kept encrypted by [SecretStore]. */
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-
-    init {
-        // Remove the app-password login from earlier builds.
-        context.deleteSharedPreferences("secure_settings")
-    }
+    private val secrets = SecretStore(context)
 
     var lastSmsScan: Long
         get() = prefs.getLong("last_sms_scan", 0)
@@ -73,14 +69,19 @@ class Settings(context: Context) {
         gmailLastErrorAt = 0
     }
 
-    /** Set once the user has signed in with Google and granted Gmail read access. */
+    /** The Gmail address alerts are read from, set once its app password worked. */
     var gmailAddress: String
         get() = prefs.getString("gmail_address", "").orEmpty()
         set(v) = prefs.edit { putString("gmail_address", v) }
 
+    /** A Google app password (16 letters), stored encrypted. */
+    var gmailAppPassword: String
+        get() = secrets.get("gmail_app_password")
+        set(v) = secrets.put("gmail_app_password", v)
+
     val gmailConnected: Boolean get() = gmailAddress.isNotBlank()
 
-    /** True when Google needs the user to sign in again (e.g. the weekly expiry in Testing mode). */
+    /** True when Gmail rejected the saved app password (revoked or changed): the user must enter a new one. */
     var gmailNeedsSignIn: Boolean
         get() = prefs.getBoolean("gmail_needs_sign_in", false)
         set(v) = prefs.edit { putBoolean("gmail_needs_sign_in", v) }

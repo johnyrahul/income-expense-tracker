@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         val app = application as ExpenseTrackerApp
         lifecycleScope.launch { app.smsImporter.scanInbox() }
         vm.refreshGmailState()
+        vm.syncGmailIfStale()
     }
 
     private fun handleIntent(intent: Intent?) {

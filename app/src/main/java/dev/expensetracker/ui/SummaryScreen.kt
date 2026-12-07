@@ -368,12 +368,12 @@ private fun SignInBanner(onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                "Gmail sign-in expired",
+                "Gmail login failed",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Text(
-                "New bank emails aren't being read. Tap to sign in again in Settings.",
+                "New bank emails aren't being read. Tap to enter a new app password in Settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
