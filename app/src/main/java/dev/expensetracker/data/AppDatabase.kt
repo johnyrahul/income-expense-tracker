@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class], version = 6, exportSchema = true)
+@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class], version = 7, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun txnDao(): TxnDao
@@ -19,7 +19,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "expense-tracker.db")
                 // v1 was the skeleton placeholder table; nothing real to keep.
                 .fallbackToDestructiveMigrationFrom(1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
 
         /** v3 adds account aliases (for merged accounts) and savings accounts. Keeps all existing data. */
@@ -60,6 +60,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `budgets` (`month` TEXT NOT NULL, `category` TEXT NOT NULL, " +
                         "`amountPaise` INTEGER NOT NULL, PRIMARY KEY(`month`, `category`))",
+                )
+            }
+        }
+
+        /** v7 records messages that matched a payment already seen from another source. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `source_matches` (`sourceKey` TEXT NOT NULL, `txnId` INTEGER NOT NULL, " +
+                        "`source` TEXT NOT NULL, PRIMARY KEY(`sourceKey`))",
                 )
             }
         }

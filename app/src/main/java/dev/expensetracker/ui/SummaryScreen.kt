@@ -130,7 +130,7 @@ fun SummaryScreen(
             if (summary.transactions.isEmpty()) {
                 item {
                     Text(
-                        "No transactions this month. Allow SMS access in Settings, or add one manually.",
+                        "No transactions this month. Connect Gmail in Settings, or add one manually.",
                         modifier = Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

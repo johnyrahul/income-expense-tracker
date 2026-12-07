@@ -1,18 +1,19 @@
 # Income Expense Tracker
 
-An Android app that tracks monthly income and expenses from bank SMS and Gmail alerts.
+An Android app that tracks monthly income and expenses from bank and card alert emails in Gmail.
 All processing happens on the phone: no server, no cloud sync. The only network connection
 is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
 
 ## Features
 
-- **Bank SMS import**: reads debit/credit/UPI/card alerts from your SMS inbox (last 6 months on the
-  first scan) and picks up new ones as they arrive. Messages from personal phone numbers, OTPs,
-  bill reminders, offers and failed transactions are ignored.
 - **Gmail import**: connect with your Gmail address and a Google app password. The app reads bank
   and card alert emails over IMAP (read-only, from All Mail, so filtered alerts are found too) when
   you open it and every 2 hours, and parses them on the phone. See [Gmail setup](#gmail-setup).
-  The same payment reported by SMS and email is counted once.
+  OTPs, bill reminders, offers and failed transactions are ignored.
+- **SMS removed, SMS data kept**: earlier versions read bank SMS. That was removed (Gmail alerts are
+  more accurate), but transactions imported from SMS are kept. A Gmail alert for a payment already
+  imported from SMS is matched to it instead of being added twice. **Settings > Compare SMS and Gmail**
+  shows, per month and per account, which transactions are in both, only in SMS, or only in Gmail.
 - **Multiple accounts and credit cards**: created automatically from the bank and last digits in each alert.
   Rename them in Settings and filter the summary by account.
 - **Auto-categories with you in the loop**: transactions are categorized by merchant. When the app isn't
@@ -31,8 +32,8 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
 
 | Module | What it does |
 | --- | --- |
-| `parser/` | Pure Kotlin, no Android: SMS/email parser, bank detection, categorizer, CSV format. Unit tested. |
-| `app/` | The Android app: Room database, SMS/Gmail importers, WorkManager jobs, Compose UI. |
+| `parser/` | Pure Kotlin, no Android: alert parser, bank detection, categorizer, CSV format. Unit tested. |
+| `app/` | The Android app: Room database, Gmail importer, WorkManager jobs, Compose UI. |
 
 To improve parsing for a bank, add the message to `parser/src/test/.../TransactionParserTest.kt`
 and adjust `TransactionParser.kt` until it passes.
@@ -48,7 +49,7 @@ and adjust `TransactionParser.kt` until it passes.
 | Min Android | 8.0 (API 26), targets API 35 | Covers nearly all phones in use today |
 | Background work | WorkManager | Gmail sync and the daily reminder survive restarts |
 | Email | JavaMail for Android (IMAP) + Gmail app password | Read-only Gmail access from the phone, no server or Cloud project; the password is encrypted with an Android Keystore key |
-| CI | GitHub Actions | Tests, builds an APK, and smoke-tests it on an emulator with sample bank SMS |
+| CI | GitHub Actions | Tests, builds an APK, and smoke-tests it on an emulator with sample bank alerts |
 
 Amounts are stored as whole paise (`Long`) to avoid rounding errors.
 
@@ -104,13 +105,12 @@ Or open the folder in Android Studio and press Run with the phone connected.
 
 ## First run on your phone
 
-1. Open **Settings** (gear icon) > **Allow SMS access**. The app scans the last 6 months of bank SMS.
-2. Connect Gmail: create an app password (see [Gmail setup](#gmail-setup)), then in **Settings > Gmail** enter your address and the app password and tap **Connect**.
-3. Allow notifications when asked, for the daily cash reminder.
-4. Back on the home screen, review anything flagged "Review".
+1. Connect Gmail: create an app password (see [Gmail setup](#gmail-setup)), then in **Settings > Gmail** enter your address and the app password and tap **Connect**.
+2. Allow notifications when asked, for the daily cash reminder.
+3. Back on the home screen, review anything flagged "Review".
 
-To test parsing without waiting for real alerts, on an emulator run
-`adb emu sms send VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678"`.
+To test parsing without waiting for real alerts, a debug build accepts alerts from adb:
+`adb shell am broadcast -n dev.expensetracker/.DebugIngestReceiver --es sender alerts@hdfcbank.net --es text '"Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678"'`.
 
 ## Gmail setup
 

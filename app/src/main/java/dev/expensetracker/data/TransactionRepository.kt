@@ -37,7 +37,11 @@ class TransactionRepository(private val db: AppDatabase) {
     fun months(from: YearMonth, until: YearMonth) = txns.observeBetween(from.startMillis(), until.startMillis())
     fun observe(id: Long) = txns.observe(id)
 
-    suspend fun messageAlreadyImported(sourceKey: String) = txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey)
+    suspend fun messageAlreadyImported(sourceKey: String) =
+        txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey) || txns.wasMatched(sourceKey)
+
+    /** Messages that matched a payment already recorded from another source (see [SourceMatch]). */
+    val sourceMatches = txns.observeMatches()
 
     /**
      * Parses a bank SMS/email and stores it. Returns true when a new transaction was added.
@@ -51,8 +55,13 @@ class TransactionRepository(private val db: AppDatabase) {
             val account = accountFor(parsed)
             // Alerts for an account the user said isn't theirs are ignored.
             if (account?.ownership == Ownership.NOT_MINE) return@withTransaction false
-            if (parsed.reference != null && txns.existsReference(parsed.reference!!, parsed.amountPaise)) return@withTransaction false
-            if (findDuplicate(parsed, account?.id, timestamp, source, sourceKey, text) != null) return@withTransaction false
+            val same = parsed.reference?.let { txns.findByReference(it, parsed.amountPaise) }
+                ?: findDuplicate(parsed, account?.id, timestamp, source, sourceKey, text)
+            if (same != null) {
+                // Already recorded (e.g. by SMS): note that this source saw it too.
+                txns.addMatch(SourceMatch(sourceKey, same.id, source))
+                return@withTransaction false
+            }
             val (category, confident) = categorize(parsed, text)
             val id = txns.insert(
                 Txn(

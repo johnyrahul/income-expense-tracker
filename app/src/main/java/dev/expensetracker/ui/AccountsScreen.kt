@@ -80,7 +80,7 @@ fun AccountsScreen(vm: MainViewModel, onBack: () -> Unit) {
             item {
                 Hint(
                     if (unreviewed > 0) {
-                        "These accounts and cards were found in your SMS. Mark each one Mine or Not mine. Not mine ones are left out of your totals, and their future alerts are ignored."
+                        "These accounts and cards were found in your bank alerts. Mark each one Mine or Not mine. Not mine ones are left out of your totals, and their future alerts are ignored."
                     } else {
                         "Tap Edit to rename an account, mark it as savings, or merge a duplicate into another one."
                     },
