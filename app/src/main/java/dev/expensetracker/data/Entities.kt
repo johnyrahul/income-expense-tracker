@@ -142,3 +142,10 @@ data class Budget(
     val category: String,
     val amountPaise: Long,
 )
+
+/**
+ * An alert email the app has already downloaded and parsed, whether or not it was a transaction
+ * (offers and OTPs match the search too). Later syncs skip it without downloading it again.
+ */
+@Entity(tableName = "read_emails")
+data class ReadEmail(@PrimaryKey val sourceKey: String, val readAt: Long)

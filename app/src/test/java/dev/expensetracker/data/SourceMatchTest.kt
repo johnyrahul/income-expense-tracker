@@ -55,4 +55,12 @@ class SourceMatchTest {
         assertTrue(repo.ingestMessage(amazon, "alerts@hdfcbank.net", t0 + 120_000, Sources.EMAIL, "email:<m2@hdfc>"))
         assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
     }
+
+    @Test fun readEmailIsNotReadAgain() = runBlocking {
+        assertFalse(repo.messageAlreadyImported("email:<offer@bank>"))
+        repo.markEmailRead("email:<offer@bank>")
+        assertTrue(repo.messageAlreadyImported("email:<offer@bank>"))
+        repo.forgetReadEmails()
+        assertFalse(repo.messageAlreadyImported("email:<offer@bank>"))
+    }
 }

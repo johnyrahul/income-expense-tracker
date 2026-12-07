@@ -38,7 +38,14 @@ class TransactionRepository(private val db: AppDatabase) {
     fun observe(id: Long) = txns.observe(id)
 
     suspend fun messageAlreadyImported(sourceKey: String) =
-        txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey) || txns.wasMatched(sourceKey)
+        txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey) || txns.wasMatched(sourceKey) ||
+            txns.wasRead(sourceKey)
+
+    /** Remembers that an email was downloaded and parsed, so it is never downloaded again. */
+    suspend fun markEmailRead(sourceKey: String) = txns.markRead(ReadEmail(sourceKey, System.currentTimeMillis()))
+
+    /** Forgets which emails were read, so the next sync parses them all again (parser upgrades). */
+    suspend fun forgetReadEmails() = txns.clearRead()
 
     /** Messages that matched a payment already recorded from another source (see [SourceMatch]). */
     val sourceMatches = txns.observeMatches()
