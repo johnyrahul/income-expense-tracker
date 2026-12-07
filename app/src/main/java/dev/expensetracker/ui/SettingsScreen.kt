@@ -220,7 +220,7 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
             OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
             TextButton(onClick = { editing = true }) { Text("Change password") }
         }
-        Hint("New alerts are also fetched when you open the app and every couple of hours.")
+        Hint("Gmail is checked when you open the app (if not checked in the last 10 minutes) and every 2 hours in the background. You can also tap the sync button on the home screen.")
     }
     if (gmail.email.isNotBlank()) {
         TextButton(onClick = vm::disconnectGmail) { Text("Disconnect Gmail") }
@@ -258,7 +258,7 @@ private fun GmailStatus(gmail: MainViewModel.GmailUi) {
     }
 }
 
-private fun formatWhen(millis: Long): String =
+internal fun formatWhen(millis: Long): String =
     java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))
 

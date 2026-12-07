@@ -3,6 +3,7 @@ package dev.expensetracker.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Card
@@ -26,6 +28,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -74,8 +77,29 @@ fun SummaryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Expense Tracker") },
+                title = {
+                    Column {
+                        Text("Expense Tracker")
+                        gmailSyncLine(gmail)?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("gmailSyncLine"),
+                            )
+                        }
+                    }
+                },
                 actions = {
+                    if (gmail.email.isNotBlank() && !gmail.needsSignIn) {
+                        if (gmail.activity != null) {
+                            CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            IconButton(onClick = vm::syncGmail, modifier = Modifier.testTag("syncGmail")) {
+                                Icon(Icons.Default.Refresh, "Sync Gmail now")
+                            }
+                        }
+                    }
                     IconButton(onClick = onBudget) { Icon(Icons.Default.Savings, "Budget") }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
@@ -403,4 +427,12 @@ private fun CategoryBar(c: CategoryTotal, total: Long) {
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
     }
+}
+
+/** Under the title: when Gmail was last checked, or that it's being checked now. */
+private fun gmailSyncLine(g: MainViewModel.GmailUi): String? = when {
+    g.email.isBlank() || g.needsSignIn -> null
+    g.activity != null -> "Syncing Gmail…"
+    g.lastCheckAt > 0 -> "Gmail synced ${formatWhen(g.lastCheckAt)}"
+    else -> "Gmail not synced yet"
 }
