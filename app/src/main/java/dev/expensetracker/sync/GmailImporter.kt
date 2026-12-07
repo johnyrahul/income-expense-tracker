@@ -175,7 +175,6 @@ class GmailImporter(
         } finally {
             runCatching { store.close() }
         }
-        else -> ""
     }
 
     private fun isConnectionLoss(e: Throwable?): Boolean {
