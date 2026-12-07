@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Read bank alerts from SMS, on the device only. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <!-- Used only for Google sign-in and the Gmail API (read-only), if you connect Gmail. -->
+    <!-- Used only to read bank alerts from Gmail over IMAP (read-only), if you connect Gmail. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Daily cash reminder. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".ExpenseTrackerApp"
@@ -31,13 +26,5 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".sync.SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

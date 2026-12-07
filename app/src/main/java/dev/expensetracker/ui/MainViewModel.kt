@@ -8,6 +8,7 @@ import dev.expensetracker.ExpenseTrackerApp
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.Ownership
+import dev.expensetracker.data.Sources
 import dev.expensetracker.data.Txn
 import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Bucket
@@ -79,6 +80,23 @@ data class Overview(
     val transactions: List<TxnWithAccount> = emptyList(),
 ) {
     fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
+}
+
+/** How one month's transactions compare between SMS (imported before) and Gmail. */
+data class SourceCompare(
+    val month: YearMonth,
+    val groups: Map<CompareGroup, List<TxnWithAccount>> = CompareGroup.entries.associateWith { emptyList() },
+    val byAccount: List<AccountCompare> = emptyList(),
+) {
+    fun list(group: CompareGroup) = groups[group].orEmpty()
+}
+
+data class AccountCompare(val name: String, val counts: Map<CompareGroup, Int>)
+
+enum class CompareGroup(val title: String) {
+    BOTH("In both"),
+    SMS_ONLY("Only in SMS"),
+    GMAIL_ONLY("Only in Gmail"),
 }
 
 /** The transaction lists that the overview cards open. */
@@ -178,6 +196,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = current,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
+
+    /**
+     * SMS vs Gmail for the selected month. A transaction is "in both" when it was imported from
+     * one and the other reported the same payment (recorded as a match); manual and CSV entries
+     * are left out.
+     */
+    val sourceCompare: StateFlow<SourceCompare> = combine(
+        _month.flatMapLatest { m -> repo.month(m) },
+        _month,
+        repo.sourceMatches,
+    ) { list, m, matches ->
+        val seenBy = matches.groupBy({ it.txnId }, { it.source })
+        val rows = list.filter {
+            it.account?.ownership != Ownership.NOT_MINE && it.txn.source in setOf(Sources.SMS, Sources.EMAIL)
+        }
+        fun groupOf(t: TxnWithAccount): CompareGroup {
+            val other = if (t.txn.source == Sources.SMS) Sources.EMAIL else Sources.SMS
+            return when {
+                seenBy[t.txn.id].orEmpty().contains(other) -> CompareGroup.BOTH
+                t.txn.source == Sources.SMS -> CompareGroup.SMS_ONLY
+                else -> CompareGroup.GMAIL_ONLY
+            }
+        }
+        val grouped = rows.groupBy(::groupOf)
+        SourceCompare(
+            month = m,
+            groups = CompareGroup.entries.associateWith { g -> grouped[g].orEmpty().sortedByDescending { it.txn.timestamp } },
+            byAccount = rows.groupBy { it.account?.name ?: "No account" }
+                .map { (name, items) -> AccountCompare(name, items.groupingBy(::groupOf).eachCount()) }
+                .sortedBy { it.name },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Lazily, SourceCompare(YearMonth.now()))
 
     private fun TxnWithAccount.toEntry() = OverviewEntry(
         id = txn.id,
@@ -331,18 +381,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) =
         viewModelScope.launch { repo.addManual(amountPaise, isIncome, category, merchant, note, accountId, timestamp) }
-
-    fun scanSms() = runBusy {
-        val added = app.smsImporter.scanInbox()
-        _message.value = if (added == 0) "No new bank SMS found" else "Added $added transactions from SMS"
-    }
-
-    fun scanWholeSmsInbox() = runBusy {
-        val added = app.smsImporter.scanWholeInbox()
-        _message.value = if (added == 0) "No new bank SMS found in the full inbox" else "Added $added older transactions from SMS"
-    }
-
-    fun hasSmsPermission() = app.smsImporter.hasPermission()
 
     data class GmailUi(
         val email: String,

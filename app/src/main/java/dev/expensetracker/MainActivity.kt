@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -33,10 +32,10 @@ import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
 import dev.expensetracker.ui.BudgetScreen
+import dev.expensetracker.ui.CompareScreen
 import dev.expensetracker.ui.SummaryScreen
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -69,9 +68,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Catch up on any SMS that arrived while the receiver couldn't run.
-        val app = application as ExpenseTrackerApp
-        lifecycleScope.launch { app.smsImporter.scanInbox() }
         vm.refreshGmailState()
         vm.syncGmailIfStale()
     }
@@ -123,10 +119,17 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
         }
         composable("add") { AddScreen(vm, onDone = { nav.popBackStack() }) }
         composable("settings") {
-            SettingsScreen(vm, snackbar, onBack = { nav.popBackStack() }, onAccounts = { nav.navigate("accounts") })
+            SettingsScreen(
+                vm,
+                snackbar,
+                onBack = { nav.popBackStack() },
+                onAccounts = { nav.navigate("accounts") },
+                onCompare = { nav.navigate("compare") },
+            )
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
         composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
+        composable("compare") { CompareScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") }) }
         composable("list/{kind}") { entry ->
             val kind = runCatching { OverviewList.valueOf(entry.arguments?.getString("kind").orEmpty()) }
                 .getOrDefault(OverviewList.SPENT)

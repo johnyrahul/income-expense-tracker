@@ -117,6 +117,18 @@ interface TxnDao {
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE reference = :ref AND amountPaise = :amount AND reference != '')")
     suspend fun existsReference(ref: String, amount: Long): Boolean
 
+    @Query("SELECT * FROM transactions WHERE reference = :ref AND amountPaise = :amount AND reference != '' LIMIT 1")
+    suspend fun findByReference(ref: String, amount: Long): Txn?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMatch(match: SourceMatch)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM source_matches WHERE sourceKey = :key)")
+    suspend fun wasMatched(key: String): Boolean
+
+    @Query("SELECT * FROM source_matches")
+    fun observeMatches(): kotlinx.coroutines.flow.Flow<List<SourceMatch>>
+
     @Query("SELECT * FROM transactions WHERE needsReview = 1")
     suspend fun getNeedsReview(): List<Txn>
 

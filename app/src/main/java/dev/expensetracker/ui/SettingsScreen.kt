@@ -65,16 +65,16 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () -> Unit, onAccounts: () -> Unit) {
+fun SettingsScreen(
+    vm: MainViewModel,
+    snackbar: SnackbarHostState,
+    onBack: () -> Unit,
+    onAccounts: () -> Unit,
+    onCompare: () -> Unit,
+) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
-    var smsGranted by remember { mutableStateOf(vm.hasSmsPermission()) }
-
-    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        smsGranted = result[Manifest.permission.READ_SMS] == true
-        if (smsGranted) vm.scanSms()
-    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let(vm::exportCsv)
     }
@@ -102,25 +102,9 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             GmailSection(vm, busy, context)
 
             HorizontalDivider()
-            Section("Bank SMS")
-            if (smsGranted) {
-                // Re-read after each scan (busy flips back to false).
-                val scanned = remember(busy) { vm.settings.smsScannedCount }
-                val lastScan = remember(busy) { vm.settings.lastSmsScan }
-                Text(
-                    if (lastScan > 0) "$scanned SMS scanned" else "Not scanned yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("smsScanned"),
-                )
-                if (lastScan > 0) Hint("Last scan: ${formatWhen(lastScan)}")
-
-                OutlinedButton(onClick = vm::scanSms, enabled = !busy) { Text("Scan SMS inbox now") }
-            } else {
-                Hint("Reads bank and card alerts from your SMS inbox (last 6 months on first scan), and new ones as they arrive. Nothing leaves your phone.")
-                Button(onClick = {
-                    smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
-                }) { Text("Allow SMS access") }
-            }
+            Section("SMS (turned off)")
+            Hint("The app no longer reads SMS. Transactions it imported from SMS before are kept. Compare them with what Gmail found, month by month and account by account.")
+            OutlinedButton(onClick = onCompare, modifier = Modifier.testTag("openCompare")) { Text("Compare SMS and Gmail") }
 
             HorizontalDivider()
             Section("Daily cash reminder")
@@ -156,25 +140,6 @@ fun SettingsScreen(vm: MainViewModel, snackbar: SnackbarHostState, onBack: () ->
             }
             OutlinedButton(onClick = onAccounts) {
                 Text(if (unreviewed > 0) "Review accounts ($unreviewed to confirm)" else "Manage accounts (${accounts.size})")
-            }
-
-            if (smsGranted) {
-                HorizontalDivider()
-                Section("Advanced")
-                var confirmFull by remember { mutableStateOf(false) }
-                Hint("The app reads the last 6 months of SMS. Scan your whole inbox to bring in older transactions too. This can take a few minutes.")
-                OutlinedButton(onClick = { confirmFull = true }, enabled = !busy) { Text("Scan all SMS from the beginning") }
-                if (confirmFull) {
-                    AlertDialog(
-                        onDismissRequest = { confirmFull = false },
-                        title = { Text("Scan all SMS?") },
-                        text = { Text("Reads every message in your inbox, however old. Transactions already imported aren't added twice.") },
-                        confirmButton = {
-                            TextButton(onClick = { confirmFull = false; vm.scanWholeSmsInbox() }) { Text("Scan") }
-                        },
-                        dismissButton = { TextButton(onClick = { confirmFull = false }) { Text("Cancel") } },
-                    )
-                }
             }
 
             HorizontalDivider()
@@ -255,7 +220,7 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
             OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
             TextButton(onClick = { editing = true }) { Text("Change password") }
         }
-        Hint("New alerts are also fetched when you open the app and every couple of hours.")
+        Hint("Gmail is checked when you open the app (if not checked in the last 10 minutes) and every 2 hours in the background. You can also tap the sync button on the home screen.")
     }
     if (gmail.email.isNotBlank()) {
         TextButton(onClick = vm::disconnectGmail) { Text("Disconnect Gmail") }
@@ -293,7 +258,7 @@ private fun GmailStatus(gmail: MainViewModel.GmailUi) {
     }
 }
 
-private fun formatWhen(millis: Long): String =
+internal fun formatWhen(millis: Long): String =
     java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))
 

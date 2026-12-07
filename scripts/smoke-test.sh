@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the debug APK on a running emulator, feeds it sample bank SMS, opens every screen
+# Installs the debug APK on a running emulator, feeds it sample bank alerts, opens every screen
 # and fails if the app crashes. Screenshots go to smoke/ for inspection.
 set -euo pipefail
 APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
@@ -9,33 +9,20 @@ mkdir -p smoke
 adb install -r -g "$APK"
 adb logcat -c
 
-# Sample bank SMS delivered through the emulator's modem (arrive like real SMS).
-inbox_count() {
-  adb shell content query --uri content://sms/inbox --projection _id 2>/dev/null | grep -c "^Row" || true
+# Sample bank alerts, fed through a debug-only receiver (the app no longer reads SMS). Three are
+# marked as old SMS imports, one as a Gmail alert, and one Gmail alert repeats an SMS payment
+# (so the SMS vs Gmail screen has something in every group).
+ingest() {
+  adb shell am broadcast -n "$PKG/.DebugIngestReceiver" --es source "$1" --es sender "$2" --es text "\"$3\"" >/dev/null
+  sleep 1
 }
-send_sms() {
-  # Alphanumeric senders like real bank headers; fall back to a short code if the emulator refuses.
-  # The modem sometimes drops a message (seen with the first one after boot), so confirm it
-  # reached the inbox and resend if not.
-  local before attempt
-  before=$(inbox_count)
-  for attempt in 1 2 3; do
-    adb emu sms send "$1" "$2" | grep -q OK || adb emu sms send 57575 "$2" || true
-    for _ in 1 2 3 4 5; do
-      sleep 1
-      if [ "$(inbox_count)" -gt "$before" ]; then return 0; fi
-    done
-    echo "SMS from $1 not in the inbox yet (attempt $attempt), resending"
-  done
-  echo "SMS from $1 never reached the inbox"
-}
-send_sms VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678 Not You? Call 18002586161"
-send_sms AD-HDFCBK "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
-send_sms VK-SBIUPI "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
-send_sms AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
-echo "--- SMS inbox ---"
-adb shell content query --uri content://sms/inbox --projection address:body 2>/dev/null || true
-sleep 5
+SWIGGY="Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678 Not You? Call 18002586161"
+ingest SMS VM-HDFCBK "$SWIGGY"
+ingest SMS AD-HDFCBK "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
+ingest EMAIL alerts@sbi.co.in "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
+ingest SMS AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+ingest EMAIL alerts@hdfcbank.net "$SWIGGY"
+adb logcat -d -s ExpenseTracker:* | grep "debug ingest" || true
 
 # Dump the UI tree fresh; a failed dump must not leave the previous screen's file behind.
 dump_ui() {
@@ -94,7 +81,7 @@ wait_for() {
   adb logcat -d | grep -E " $(adb shell pidof dev.expensetracker | tr -d '\r') .* [EW] " | tail -40 || true
   exit 1
 }
-# Tap, then confirm the expected screen opened (retry once: the list may shift while SMS arrive).
+# Tap, then confirm the expected screen opened (retry once: the list may shift while alerts arrive).
 open_screen() {
   tap_desc "$1" || true
   if ! (for _ in 1 2 3; do screen_has "$2" && exit 0; sleep 2; done; exit 1); then
@@ -102,11 +89,22 @@ open_screen() {
   fi
 }
 
-# All four sample SMS parsed: salary income and three expenses.
+# All four sample alerts parsed: salary income and three expenses.
 wait_for "₹85,000"
 wait_for "₹1,824"
 
-open_screen "Settings" "Bank SMS"; shot 2-settings; alive "settings"
+open_screen "Settings" "SMS (turned off)"; shot 2-settings; alive "settings"
+# The compare button sits below the Gmail form: scroll until it is on screen.
+read -r W H <<<"$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')"
+echo "screen ${W}x${H}"
+for _ in 1 2 3 4; do
+  screen_has 'resource-id="openCompare"' && break
+  adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 500; sleep 2
+done
+# SMS vs Gmail: 1 in both (Swiggy), 2 only in SMS, 1 only in Gmail.
+open_screen "openCompare" "compareList"; wait_for "Gmail found 1 of the 3 SMS transactions, plus 1 that SMS missed."
+shot 2b-compare; alive "compare"
+adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"
 open_screen "Budget" "addBudget"; shot 3b-budget; alive "budget"

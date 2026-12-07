@@ -13,11 +13,10 @@ import androidx.work.WorkerParameters
 import dev.expensetracker.ExpenseTrackerApp
 import java.util.concurrent.TimeUnit
 
-/** Background catch-up: rescans the SMS inbox and pulls new Gmail alerts every 2 hours. */
+/** Background catch-up: pulls new Gmail alerts every 2 hours. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as ExpenseTrackerApp
-        app.smsImporter.scanInbox()
         if (app.settings.gmailConnected) {
             val r = app.gmailImporter.sync()
             // A rejected password needs the user; the app shows a banner instead of retrying.

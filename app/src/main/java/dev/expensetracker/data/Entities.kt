@@ -89,6 +89,14 @@ data class Txn(
 )
 
 /** Messages whose transaction the user deleted, so re-scans never bring them back. */
+/**
+ * A message from one source that turned out to be a payment already recorded from another
+ * (e.g. the Gmail alert for a payment first seen by SMS). It isn't stored as a transaction;
+ * this records that it was seen, so SMS and Gmail coverage can be compared.
+ */
+@Entity(tableName = "source_matches")
+data class SourceMatch(@PrimaryKey val sourceKey: String, val txnId: Long, val source: String)
+
 @Entity(tableName = "deleted_sources")
 data class DeletedSource(@PrimaryKey val sourceKey: String)
 
