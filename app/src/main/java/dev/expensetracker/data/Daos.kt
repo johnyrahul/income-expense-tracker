@@ -92,6 +92,9 @@ interface TxnDao {
     @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE sourceKey = :key)")
     suspend fun existsSourceKey(key: String): Boolean
 
+    @Query("SELECT * FROM transactions WHERE sourceKey = :key LIMIT 1")
+    suspend fun getBySourceKey(key: String): Txn?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addDeletedSource(source: DeletedSource)
 

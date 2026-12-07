@@ -96,6 +96,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("email_rescan_version", 0)
         set(v) = prefs.edit { putInt("email_rescan_version", v) }
 
+    /** Set until a full Gmail pass re-reads emails that were stored without their body. */
+    var emailBodyRefreshPending: Boolean
+        get() = prefs.getBoolean("email_body_refresh_pending", false)
+        set(v) = prefs.edit { putBoolean("email_body_refresh_pending", v) }
+
     /** Which one-time clean-up of Gmail imports this phone has done (see ExpenseTrackerApp). */
     var emailRepairVersion: Int
         get() = prefs.getInt("email_repair_version", 0)
