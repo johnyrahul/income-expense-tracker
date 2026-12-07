@@ -6,6 +6,7 @@ import dev.expensetracker.data.Settings
 import dev.expensetracker.data.Sources
 import dev.expensetracker.data.TransactionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,8 +68,21 @@ class GmailImporter(
      * Fetches new alerts. Only one sync runs at a time (app open, Connect and the background job
      * can all ask at once); a second caller waits, then finds little left to do.
      */
-    suspend fun sync(): Result = syncLock.withLock {
-        if (!settings.gmailConnected) return@withLock Result(0, 0, "Gmail is not connected")
+    suspend fun sync(): Result {
+        val askedAt = System.currentTimeMillis()
+        return syncLock.withLock {
+            // Another sync finished while this one waited (app open and the background job at
+            // once): don't log in again straight away, which Gmail may refuse.
+            lastResult?.takeIf { lastFinishedAt >= askedAt }?.let { return@withLock it }
+            syncLocked().also {
+                lastResult = it
+                lastFinishedAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private suspend fun syncLocked(): Result {
+        if (!settings.gmailConnected) return Result(0, 0, "Gmail is not connected")
         if (settings.emailRescanVersion < EMAIL_RESCAN_VERSION) {
             // Earlier builds marked a scan done even when email bodies couldn't be read: read the
             // whole window again. Emails already imported are skipped without downloading them.
@@ -77,11 +91,14 @@ class GmailImporter(
         }
         val r = withContext(Dispatchers.IO) { syncInternal() }
         settings.lastEmailCheckAt = System.currentTimeMillis()
-        settings.lastEmailAdded = r.added
-        settings.lastEmailScanned = r.scanned
+        // A sync that failed before searching keeps the last real counts.
+        if (r.scanned > 0 || r.error == null) {
+            settings.lastEmailAdded = r.added
+            settings.lastEmailScanned = r.scanned
+        }
         if (r.error == null) settings.clearGmailError() else settings.recordGmailError(r.error)
         Log.i(TAG, "sync: scanned=${r.scanned} added=${r.added} error=${r.error}")
-        r
+        return r
     }
 
     private suspend fun syncInternal(): Result {
@@ -100,7 +117,9 @@ class GmailImporter(
         return try {
             // 1. Find the alert emails and keep the ones not imported yet, by UID.
             val pending = ArrayList<Pair<Long, String>>()
-            withMailbox(address, password) { folder ->
+            withRetries("search") { withMailbox(address, password) { folder ->
+                pending.clear()
+                scanned = 0
                 val found = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
                 folder.fetch(found, FetchProfile().apply {
                     add(UIDFolder.FetchProfileItem.UID)
@@ -112,7 +131,7 @@ class GmailImporter(
                     val key = "email:" + messageKey(msg, folder)
                     if (!repo.messageAlreadyImported(key)) pending += uids.getUID(msg) to key
                 }
-            }
+            } }
             settings.gmailNeedsSignIn = false
             Log.i(TAG, "found $scanned alert emails, ${pending.size} new")
 
@@ -141,8 +160,11 @@ class GmailImporter(
                         }
                     }
                 } catch (e: MessagingException) {
-                    if (!isConnectionLoss(e) || ++reconnects > MAX_RECONNECTS) throw e
-                    Log.w(TAG, "connection lost at ${next}/${pending.size}, reconnecting ($reconnects)")
+                    if (!isConnectionLoss(e) || reconnects >= RECONNECT_WAITS_SECONDS.size) throw e
+                    val wait = RECONNECT_WAITS_SECONDS[reconnects++]
+                    // Wait before logging in again: an instant retry fails the same way.
+                    Log.w(TAG, "connection lost at ${next}/${pending.size} (${causes(e)}), reconnecting in ${wait}s ($reconnects)")
+                    delay(wait * 1000L)
                 }
             }
             // Only a complete pass moves the window on, so nothing is skipped for good.
@@ -155,8 +177,10 @@ class GmailImporter(
             settings.lastEmailStatus = "Login failed"
             Result(added, scanned, LOGIN_REJECTED, needsSignIn = true)
         } catch (e: MessagingException) {
-            Log.w(TAG, "sync failed", e)
-            settings.lastEmailStatus = "Error: ${e.message}"
+            // Log the cause chain as text: Android drops the stack trace of some network errors
+            // (e.g. UnknownHostException), which hides why the connection failed.
+            Log.w(TAG, "sync failed: ${causes(e)}", e)
+            settings.lastEmailStatus = "Error: ${causes(e)}"
             Result(added, scanned, "Couldn't read all of Gmail (${e.javaClass.simpleName}). It will try again later.")
         }
     }
@@ -176,6 +200,26 @@ class GmailImporter(
             runCatching { store.close() }
         }
     }
+
+    /** Runs [block], logging in again after a short wait when the connection fails. */
+    private suspend fun <T> withRetries(what: String, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: MessagingException) {
+                if (e is AuthenticationFailedException || !isConnectionLoss(e) || attempt >= 3) throw e
+                val wait = RECONNECT_WAITS_SECONDS[attempt++]
+                Log.w(TAG, "$what failed (${causes(e)}), retrying in ${wait}s")
+                delay(wait * 1000L)
+            }
+        }
+    }
+
+    /** "MailConnectException: ... <- UnknownHostException: ..." for the log. */
+    private fun causes(e: Throwable): String =
+        generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(5)
+            .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" }
 
     private fun isConnectionLoss(e: Throwable?): Boolean {
         var t = e
@@ -258,10 +302,13 @@ class GmailImporter(
     companion object {
         private const val HOST = "imap.gmail.com"
         private const val BATCH = 50
-        private const val MAX_RECONNECTS = 5
+        /** How long to wait before each new login after Gmail drops the connection. */
+        private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
         private const val EMAIL_RESCAN_VERSION = 1
         private val syncLock = Mutex()
+        @Volatile private var lastResult: Result? = null
+        @Volatile private var lastFinishedAt = 0L
 
         const val LOGIN_REJECTED =
             "Gmail rejected the login. Check the address, and use an app password (not your normal Gmail password)."
