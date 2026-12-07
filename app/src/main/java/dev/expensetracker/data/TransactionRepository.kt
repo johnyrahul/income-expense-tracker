@@ -315,6 +315,49 @@ class TransactionRepository(private val db: AppDatabase) {
         changed
     }
 
+    /**
+     * One-time clean-up of Gmail imports after parser fixes: re-reads each stored alert email, drops
+     * the ones that turn out not to be transactions (offers, notices, vouchers), and corrects the
+     * direction, merchant, card number and category of the rest. Anything the user set is kept.
+     */
+    suspend fun repairEmailTransactions(): Int = db.withTransaction {
+        var changed = 0
+        for (t in txns.getBySource(Sources.EMAIL)) {
+            if (t.userSet || t.rawText.isBlank()) continue
+            // The sender isn't stored for emails; the alert text names the bank.
+            val p = TransactionParser.parse(t.rawText, null)
+            if (p == null) { txns.delete(t.id); changed++; continue }
+            val current = t.accountId?.let { accounts.get(it) }
+            // Move it only when the email clearly names another account (e.g. a card's last digits
+            // instead of its first ones); otherwise keep the account found with the sender's help.
+            val account = if (p.bank != null && p.accountLast4 != null &&
+                (current == null || (current.last4 != p.accountLast4 && current.kind != AccountKinds.CASH))
+            ) accountFor(p) ?: current else current
+            if (account?.ownership == Ownership.NOT_MINE) { txns.delete(t.id); changed++; continue }
+            var updated = t.copy(
+                accountId = account?.id,
+                isIncome = p.type == TxnType.CREDIT,
+                mode = p.mode.name,
+                merchant = p.merchant.orEmpty(),
+            )
+            val (category, confident) = categorize(p, t.rawText)
+            // Pairings found by matching both sides (self transfers, card bills) are kept, except a
+            // card spend that was paired as a transfer.
+            val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&
+                t.category in setOf(Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS)
+            val directionChanged = updated.isIncome != t.isIncome
+            if (t.category !in Categorizer.NON_SPEND_CATEGORIES || cardSpendAsTransfer || directionChanged) {
+                updated = updated.copy(category = category, needsReview = !confident)
+            }
+            if (updated != t) { txns.update(updated); changed++ }
+        }
+        for (t in txns.getBySource(Sources.EMAIL)) linkSelfTransfer(t)
+        for (a in accounts.getEmpty()) {
+            if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
+        }
+        changed
+    }
+
     suspend fun getOrCreateAccount(bank: String, last4: String, kind: String, name: String?): Account {
         accounts.findAlias(bank, last4, kind)?.let { alias -> accounts.get(alias.accountId)?.let { return it } }
         accounts.find(bank, last4, kind)?.let { return it }

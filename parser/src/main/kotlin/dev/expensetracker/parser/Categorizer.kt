@@ -95,7 +95,8 @@ object Categorizer {
     private fun categorizeByRules(txn: ParsedTransaction, rawText: String): CategoryGuess {
 
         val merchant = " ${txn.merchant.orEmpty()} ".lowercase()
-        val text = " $rawText ".lowercase()
+        // "call our toll free number" is not a toll payment.
+        val text = " $rawText ".lowercase().replace(Regex("""toll[- ]?free"""), " ")
         val rules = if (txn.type == TxnType.DEBIT) EXPENSE_RULES else INCOME_RULES
 
         // A keyword in the merchant name is a strong signal.
