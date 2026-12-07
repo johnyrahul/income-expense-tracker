@@ -325,6 +325,8 @@ class GmailImporter(
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
+        /** The result of the last sync in this process, or null. */
+        val lastSyncResult: Result? get() = lastResult
         private val _progress = MutableStateFlow<Progress?>(null)
         /** The running sync's progress (app open, button or background job), or null when idle. */
         val progress: StateFlow<Progress?> = _progress.asStateFlow()

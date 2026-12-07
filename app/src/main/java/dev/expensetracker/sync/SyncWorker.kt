@@ -1,43 +1,117 @@
 package dev.expensetracker.sync
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.expensetracker.ExpenseTrackerApp
+import dev.expensetracker.R
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
-/** Background catch-up: pulls new Gmail alerts every 2 hours. */
+/**
+ * Every Gmail sync runs here, as WorkManager work with a network constraint: Android gives running
+ * jobs network access even when the screen is off, while the app's own process is cut off from
+ * the network once it is in the background. Syncs started from the app (open, button, Connect)
+ * are expedited and, where allowed, shown as a "Syncing Gmail" notification so a long first sync
+ * isn't stopped halfway.
+ */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = coroutineScope {
         val app = applicationContext as ExpenseTrackerApp
-        if (app.settings.gmailConnected) {
-            val r = app.gmailImporter.sync()
-            // A rejected password needs the user; the app shows a banner instead of retrying.
-            if (r.error != null && !r.needsSignIn && runAttemptCount < 2) return Result.retry()
+        if (!app.settings.gmailConnected || app.settings.gmailNeedsSignIn) return@coroutineScope Result.success()
+        // Keep the notification's progress up to date. Starting a foreground service isn't
+        // allowed from every state (e.g. a periodic run in the background); then the job runs
+        // without one.
+        val updates = launch {
+            var shown = -1
+            GmailImporter.progress.collect { p ->
+                if (p == null) return@collect
+                val step = if (p.total > 0) p.done * 20 / p.total else -1
+                if (step != shown || shown == -1) {
+                    shown = step
+                    runCatching { setForeground(foregroundInfo(p)) }
+                        .onFailure { Log.i(TAG, "no foreground notification: ${it.javaClass.simpleName}") }
+                }
+            }
         }
-        return Result.success()
+        val r = try {
+            app.gmailImporter.sync()
+        } finally {
+            updates.cancel()
+        }
+        // A rejected password needs the user; the app shows a banner instead of retrying.
+        if (r.error != null && !r.needsSignIn && runAttemptCount < 2) Result.retry() else Result.success()
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(GmailImporter.Progress("Connecting to Gmail…"))
+
+    private fun foregroundInfo(p: GmailImporter.Progress): ForegroundInfo {
+        createChannel(applicationContext)
+        val text = if (p.total > 0) "${p.stage}: ${"%,d".format(p.done)} of ${"%,d".format(p.total)}" else p.stage
+        val n: Notification = NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Syncing Gmail")
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setProgress(p.total, p.done, p.total == 0)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, n)
+        }
     }
 
     companion object {
+        private const val TAG = "ExpenseTracker.Gmail"
         private const val PERIODIC = "sync-periodic"
         private const val NOW = "sync-now"
+        private const val CHANNEL = "gmail-sync"
+        private const val NOTIFICATION_ID = 2001
+
+        private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(network)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
 
+        /** Syncs Gmail now (once there is a network). A sync already queued or running is kept. */
         fun runNow(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<SyncWorker>().build())
+            val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(network)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
+        }
+
+        private fun createChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(CHANNEL, "Gmail sync", NotificationManager.IMPORTANCE_LOW)
+                ch.description = "Shown while bank alert emails are being read"
+                context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            }
         }
     }
 }

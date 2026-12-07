@@ -19,6 +19,7 @@ import dev.expensetracker.parser.OverviewTotals
 import dev.expensetracker.parser.CsvCodec
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.sync.GmailImporter
+import dev.expensetracker.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,7 +119,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var running = false
             GmailImporter.progress.collect { p ->
-                if (running && p == null) refreshGmailState()
+                if (running && p == null) gmailSyncEnded()
                 running = p != null
             }
         }
@@ -455,7 +456,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settings.gmailNeedsSignIn = false
         settings.clearGmailError()
         _message.value = "Connected $email. Fetching bank alerts…"
-        syncGmailInternal()
+        startGmailSync(announce = false)
     }
 
     fun disconnectGmail() {
@@ -472,24 +473,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "Gmail disconnected and the app password removed from this phone. You can also delete it at myaccount.google.com/apppasswords."
     }
 
-    fun syncGmail() = runBusy { syncGmailInternal() }
+    /**
+     * Gmail syncs run as WorkManager jobs (see SyncWorker), so they keep their network access if
+     * the screen turns off. Progress comes from GmailImporter.progress; when it ends, the status
+     * is refreshed and, for a sync the user asked for, the result is shown.
+     */
+    fun syncGmail() = startGmailSync(announce = true)
 
     /** Fetches new alerts when the app opens, if Gmail wasn't checked in the last 10 minutes. */
     fun syncGmailIfStale() {
         if (!settings.gmailConnected || settings.gmailNeedsSignIn) return
         if (System.currentTimeMillis() - settings.lastEmailCheckAt < 10 * 60 * 1000L) return
-        viewModelScope.launch {
-            refreshGmailState("Fetching bank alert emails…")
-            app.gmailImporter.sync()
-            refreshGmailState()
-        }
+        startGmailSync(announce = false)
     }
 
-    private suspend fun syncGmailInternal() {
-        refreshGmailState("Fetching bank alert emails…")
-        val r = app.gmailImporter.sync()
+    private var announceSync = false
+
+    private fun startGmailSync(announce: Boolean) {
+        if (!settings.gmailConnected) return
+        announceSync = announceSync || announce
+        if (GmailImporter.progress.value == null) refreshGmailState("Waiting for the network…")
+        SyncWorker.runNow(app)
+    }
+
+    private fun gmailSyncEnded() {
         refreshGmailState()
-        _message.value = r.error ?: "Checked ${r.scanned} emails, added ${r.added} transactions"
+        if (announceSync) {
+            announceSync = false
+            GmailImporter.lastSyncResult?.let { r ->
+                _message.value = r.error ?: "Checked ${r.scanned} emails, added ${r.added} transactions"
+            }
+        }
     }
 
     fun setReminder(enabled: Boolean, minuteOfDay: Int) {
