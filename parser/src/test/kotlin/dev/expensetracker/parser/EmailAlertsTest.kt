@@ -1,0 +1,256 @@
+package dev.expensetracker.parser
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Bank and card alert emails, as the Gmail importer hands them to the parser ("<subject>. <body>").
+ * Each case comes from a real template that was reviewed with the user; numbers are made up.
+ */
+class EmailAlertsTest {
+
+    private fun parse(text: String, sender: String? = null) =
+        requireNotNull(TransactionParser.parse(text, sender)) { "Expected a transaction from: $text" }
+
+    private fun category(text: String, sender: String? = null): CategoryGuess {
+        val t = parse(text, sender)
+        return Categorizer.categorize(t, text)
+    }
+
+    // --- Not transactions: offers, notices, vouchers ---------------------------------------------
+
+    @Test fun hdfcLoanOfferIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Credit Card xx1234: Loan Facility Reminder. Rs. 294000 loan option available ------ To view this message in HTML format, click here",
+            "Emailer@hdfcbank.net",
+        ))
+        assertNull(TransactionParser.parse(
+            "Credit Card xx1234: New Loan Benefit Available. A loan amount of Rs. 50000 is available on your card ----",
+            "Emailer@hdfcbank.net",
+        ))
+        assertNull(TransactionParser.parse(
+            "Credit Card xx1234: Loan Facility Reminder. Check eligible amount and rate details ---- HDFC Bank Dear Rahul, a loan of Rs. 294000 is waiting",
+            "Emailer@hdfcbank.net",
+        ))
+    }
+
+    @Test fun emiProcessingFeePromoIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Every EMI = 0 Processing Fee 🤑. 96 The processing fee is on us for all your EMIs, valid till 15th November " +
+                "Every purchase you split into EMI until 15th Nov comes with zero processing fee. That's ₹399 saved, every single time.",
+            "hello@scapia.cards",
+        ))
+    }
+
+    @Test fun milestoneVoucherIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Download Now | Rs. 500 Milestone Gift Voucher from HDFC BANK MONEYBACK PLUS CREDIT CARD. HDFC Dear CUSTOMER, Congrats! " +
+                "You have achieved ₹50,000 spends with your HDFC Bank MoneyBack Plus Credit Card . Here is your Quarterly Milestone Voucher worth ₹ 500.",
+            "Emailer@hdfcbank.net",
+        ))
+        assertNull(TransactionParser.parse(
+            "Confidential - Here is your Gift Voucher from HDFC Bank Credit Card. Dear CUSTOMER, Greetings! You've received a Flipkart Gift Card " +
+                "Gift Code from HDFC Bank Credit Cards. Please find your voucher details below: QR Code Voucher Code Face Value PIN Expiry Date 250.00 21 Jun 2027",
+            "Emailer@hdfcbank.net",
+        ))
+    }
+
+    @Test fun cardEmiConversionIsIgnored() {
+        // The purchase itself was already reported; the EMI notice would count it twice.
+        assertNull(TransactionParser.parse(
+            "ICICI Bank Credit Cards- EMI on Card 17-Aug-2026 to 17-Aug-2026. ICICI Bank Online Dear Customer, As per your request, " +
+                "we have converted the purchase made on your Credit Card 4315XXXXXXXX1234 for Rs 21,935.00 on August 17, 2026 into Equated Monthly Instalments (EMIs).",
+            "credit_cards@icicibank.com",
+        ))
+    }
+
+    @Test fun loanOverdueNoticeIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "CBSSBI ALERT. Greetings from SBI ! Dear Customer, your CC/OD A/c XXXXX777000 irregular by INR 13,577.08. " +
+                "Please pay immediately to avoid penal charges. Ignore if already paid. -SBI",
+            "cbssbi.cas@alerts.sbi.co.in",
+        ))
+        assertNull(TransactionParser.parse(
+            "AGR LOAN ACCOUNT NO. XXXXX777000. Common-1 st Notice State Bank of India Branch To Shri Customer Letter No: SBI/1/2 " +
+                "Dated: 17/11/2026 Madam/Dear Sir, YOUR AGR LOAN ACCOUNT NO. XXXXX777000 1. You have availed a loan. The account is overdue by Rs. 13,577.08 deposit of Rs",
+            "cbssbi.cas@alerts.sbi.co.in",
+        ))
+    }
+
+    @Test fun insurerPremiumReceiptIsIgnored() {
+        // An insurer thanking a policy holder: the payment itself shows up as a card/bank alert.
+        assertNull(TransactionParser.parse(
+            "Communication on Payment received from Customer. Dear C P JOSE, Greetings from HDFC ERGO! Thank you for making the premium payment " +
+                "for PRIVATE CAR COMPREHENSIVE policy. Reference No.: 1122608401581 Premium Amount: Rs. 5308",
+            "customerservice@hdfcergo.com",
+        ))
+    }
+
+    // --- Direction ----------------------------------------------------------------------------
+
+    @Test fun iciciStandingInstructionIsASpend() {
+        val text = "Transaction Success notification for Standing Instruction on your ICICI Bank Credit Card. ICICI Bank Online Dear Customer, " +
+            "We have successfully processed your payment of INR 199.00 towards NETFLIX, with Standing Instruction Xq98a2gomo, on 18/08/2026, " +
+            "through your ICICI Bank Credit Card 1234. Click here to manage your Standing Instructions."
+        val t = parse(text, "credit_cards@icicibank.com")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(19900L, t.amountPaise)
+        assertEquals("NETFLIX", t.merchant)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Entertainment", Categorizer.categorize(t, text).category)
+    }
+
+    // --- Merchants ----------------------------------------------------------------------------
+
+    @Test fun hdfcCardEmailMerchantIsAfterTowards() {
+        val t = parse(
+            "A payment was made using your Credit Card. HDFC BANK --> Dear Customer, Greetings from HDFC Bank. We would like to inform you that " +
+                "Rs. 4175.56 has been debited from your HDFC Bank Credit Card ending 1234 towards H AND F ONE STOP SERVI on 28 Nov, 2026 at 21:54:25 . " +
+                "To check your available balance, outstanding amount, or view recent transactions, you may use: Mycards",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("H AND F ONE STOP SERVI", t.merchant)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("1234", t.accountLast4)
+    }
+
+    @Test fun yesBankCardUpiMerchantHasNoUpiPrefix() {
+        val t = parse(
+            "YES BANK - Transaction Alert. YES Bank Dear Customer, Greetings from YES BANK. INR 159.00 has been spent on your YES BANK Credit Card " +
+                "ending with 1234 at UPI_GOOD SAMARITAN MED on 05-12-2026 at 07:52:33 am. Avl Bal INR 318,621.94. In case of suspicious transaction, " +
+                "to block your card, SMS BLKCC {Space}{Last 4 digits of card number} to 9840909000",
+            "alerts@yes.bank.in",
+        )
+        assertEquals("GOOD SAMARITAN MED", t.merchant)
+        assertEquals(15900L, t.amountPaise)
+        assertEquals("1234", t.accountLast4)
+    }
+
+    @Test fun axisAchEmailMerchantIsThePayee() {
+        val text = "Debit transaction alert for Axis Bank A/c. 03-12-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your " +
+            "A/c no. XX1234 has been debited with INR 10000.00 on 03-12-2026 07:27:04 IST by ACH-DR-BD-BSE Limited-TXVN. To check your available " +
+            "balance, please click here . Please SMS BLOCKALL <Space> <Cust ID> to +91 995186000"
+        val t = parse(text, "alerts@axisbank.com")
+        assertEquals("BD-BSE Limited", t.merchant)
+        assertEquals("Investments", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun hdfcAchDebitEmailNamesThePayee() {
+        val text = "View: Account update for your HDFC Bank A/c. HDFC BANK --> Dear Customer, Greetings from HDFC Bank! Rs. INR 13,367.00 is deducted " +
+            "from your account ending XX1234 and added to ACH D- LIC OF INDIA-3172194121126 account on 28-NOV-2026. The available balance in your " +
+            "account is Rs. INR 3,076.60. The balance in the account does not include uncleared cheque amount"
+        val t = parse(text, "alerts@hdfcbank.bank.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(1336700L, t.amountPaise)
+        assertEquals("LIC OF INDIA", t.merchant)
+        assertEquals(PaymentMode.OTHER, t.mode)
+    }
+
+    @Test fun sbiTransferNamesThePerson() {
+        val text = "CBSSBI ALERT. Greetings from SBI ! Your A/C XXXXX361234 Debited INR 2,200.00 on 10/11/26 -Transferred to Mrs. ANITA KUMAR. " +
+            "Avl Balance INR 25,697.65-SBI Please do not reply to this email. For any queries, please call our toll free numbers 18001234"
+        val t = parse(text, "cbssbi.cas@alerts.sbi.co.in")
+        assertEquals("ANITA KUMAR", t.merchant)
+        assertEquals("1234", t.accountLast4)
+        val guess = Categorizer.categorize(t, text)
+        assertEquals(Categorizer.TRANSFERS, guess.category)
+        assertFalse(guess.confident)
+    }
+
+    // --- Card numbers -------------------------------------------------------------------------
+
+    @Test fun iciciPaymentReceivedUsesLastDigitsOfCard() {
+        val text = "Payment received on your ICICI Bank Credit Card.. Dear Customer, Oct 31,2026 Greetings from ICICI Bank! We have received payment of " +
+            "INR 22,010.44 on your ICICI Bank Credit Card account 4315 XXXX XXXX 1234 on 31-Oct-2026. Looking forward to more opportunities to be of service to you."
+        val t = parse(text, "credit_cards@icicibank.com")
+        assertEquals("1234", t.accountLast4)
+        assertTrue(t.isCardBillPayment)
+        assertEquals(Categorizer.CARD_BILL, Categorizer.categorize(t, text).category)
+    }
+
+    // --- Full email bodies, with the boilerplate that used to confuse the parser -----------------
+
+    private val dcbPreamble = "Email disclaimer, please note! 1) Please do not reply or email to the sender's email ID, the sender email ID is not " +
+        "monitored. 2) For clarification please email customercare@dcb.bank.in or contact DCB Customer Care 022-68997777, 040-68157777. We will " +
+        "be delighted to take your questions and feedback. 3) DCB Bank Ltd. uses this email ID to alert customers about transactions in their " +
+        "DCB Bank Account. Your email ID was registered with the Bank based on the information provided by the account holder. 4) DCB Bank Ltd. " +
+        "disclaims responsibility to respond to communication received in the unmonitored email ID & reserves the right to withdraw this service " +
+        "without prior information. "
+
+    @Test fun dcbDebitEmailIsADebit() {
+        val t = parse(
+            "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your account number " +
+                "***1234 is debited by INR 100.00 on 02-12-2026 07:41:26 PM IST on account of outward fund transfer. Available Bal is INR 6433.7",
+            "alerts@dcbbank.com",
+        )
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(10000L, t.amountPaise)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(643370L, t.balancePaise)
+    }
+
+    @Test fun dcbTransferEmailNamesThePayee() {
+        val t = parse(
+            "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your DCB Account " +
+                "number ***1234 is debited with INR 120000.00 on account of fund transfer to ANITA KUMAR DT:14-08-2026 05:58:46 PM IST . Available Bal is INR 6328.36",
+            "alerts@dcbbank.com",
+        )
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(12000000L, t.amountPaise)
+        assertEquals("ANITA KUMAR", t.merchant)
+    }
+
+    @Test fun dcbCreditEmailIsACredit() {
+        val t = parse(
+            "DCB Bank email alert: Account credit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your account number " +
+                "***1234 is credited by INR 2329.00 on 17-11-2026 04:21:20 AM IST . Available Bal is INR 6533.7 For clarification please contact DCB Customer Care",
+            "alerts@dcbbank.com",
+        )
+        assertEquals(TxnType.CREDIT, t.type)
+        assertEquals(232900L, t.amountPaise)
+    }
+
+    @Test fun iciciStandingInstructionWithFooterIsASpend() {
+        // The footer says "If you have erroneously received this message", which must not make it a credit.
+        val t = parse(
+            "Transaction Success notification for Standing Instruction on your ICICI Bank Credit Card. ICICI Bank Online Dear Customer, We have " +
+                "successfully processed your payment of INR 199.00 towards NETFLIX, with Standing Instruction Xq98a2gomo, on 18/08/2026, through your " +
+                "ICICI Bank Credit Card 1234. Click here to manage your Standing Instructions. Sincerely, ICICI Bank Limited. This is a system generated " +
+                "e-mail. If you have erroneously received this message, please delete it immediately and notify the sender.",
+            "credit_cards@icicibank.com",
+        )
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("NETFLIX", t.merchant)
+    }
+
+    @Test fun loanOfferWithLinkIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Credit Card xx1234: Loan Facility Reminder. Rs. 500000 loan option available ------------ To view this message in HTML format, " +
+                "click here: https://t13.mailers.hdfcbank.bank.in/r/?id=t4bd2f009,683fdb,58ae8f&p1=%40KV1youpzdiNLj8OFcUpzz0ItbZEMPVH6fVQxtj84xq%2BK",
+            "Emailer@hdfcbank.net",
+        ))
+    }
+
+    @Test fun dematBillNoticeIsIgnored() {
+        // The bill is auto-debited later, and that debit has its own alert.
+        assertNull(TransactionParser.parse(
+            "Your Axis Securities Account & Payment Instructions for Demat Account 19201576. Axis Direct Dear Customer, Thank you for choosing " +
+                "Axis Direct as your investment partner. Your Demat Account bill for August 2026 amounting to ₹ 663.75 for Demat Account No. 19201576 " +
+                "has been generated. Please find the invoice attached for your reference.",
+            "noreply@axisdirect.in",
+        ))
+    }
+
+    @Test fun chargeNewsletterIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Important: Non-Maintenance Charges Charged from Your Account. Hello, If your email software can't display HTML emails. You can view " +
+                "the newsletter by clicking here: https://trkp.aclemails.com/c/v/2/v1/200650/919868f206c66ab7.9978bf2a",
+            "alerts@hdfcbank.net",
+        ))
+    }
+}
