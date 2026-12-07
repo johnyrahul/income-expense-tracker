@@ -96,7 +96,12 @@ class Settings(context: Context) {
         get() = prefs.getInt("email_rescan_version", 0)
         set(v) = prefs.edit { putInt("email_rescan_version", v) }
 
-        var smsRepairVersion: Int
+    /** Which one-time clean-up of Gmail imports this phone has done (see ExpenseTrackerApp). */
+    var emailRepairVersion: Int
+        get() = prefs.getInt("email_repair_version", 0)
+        set(v) = prefs.edit { putInt("email_repair_version", v) }
+
+    var smsRepairVersion: Int
         get() = prefs.getInt("sms_repair_version", 0)
         set(v) = prefs.edit { putInt("sms_repair_version", v) }
 

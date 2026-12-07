@@ -7,6 +7,10 @@ import dev.expensetracker.data.TransactionRepository
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.sync.GmailImporter
 import dev.expensetracker.sync.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Manual dependency container: the app is small enough not to need a DI framework. */
 class ExpenseTrackerApp : Application() {
@@ -14,6 +18,7 @@ class ExpenseTrackerApp : Application() {
     val settings by lazy { Settings(this) }
     val repository by lazy { TransactionRepository(database) }
     val gmailImporter by lazy { GmailImporter(repository, settings) }
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -23,5 +28,17 @@ class ExpenseTrackerApp : Application() {
         CashReminder.createChannel(this)
         CashReminder.schedule(this)
         SyncWorker.schedule(this)
+        // After parser fixes, re-read the Gmail alerts already imported once.
+        if (settings.emailRepairVersion < EMAIL_REPAIR_VERSION) {
+            appScope.launch {
+                repository.repairEmailTransactions()
+                settings.emailRepairVersion = EMAIL_REPAIR_VERSION
+            }
+        }
+    }
+
+    companion object {
+        /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
+        const val EMAIL_REPAIR_VERSION = 1
     }
 }
