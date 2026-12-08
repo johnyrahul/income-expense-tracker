@@ -93,26 +93,37 @@ wait_for "₹85,000"
 wait_for "₹1,824"
 
 open_screen "Settings" "Gmail"; shot 2-settings; alive "settings"
+# Budgets moved into Settings.
+open_screen "openBudgets" "addBudget"; shot 3b-budget; alive "budget"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+# Appearance: switch to dark, look at the overview, then back to the phone's setting.
+open_screen "themeDark" "Gmail"; alive "dark theme"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for "cardSpent"; shot 2b-overview-dark; alive "overview dark"
+open_screen "Settings" "Gmail"
+open_screen "themeSystem" "Gmail"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "cardSpent"
-open_screen "Budget" "addBudget"; shot 3b-budget; alive "budget"
-adb shell input keyevent KEYCODE_BACK; sleep 2
-wait_for "cardSpent"
-# Tapping the Spent card lists the month's spending.
-open_screen "cardSpent" "overviewList"; wait_for "3 transactions, ₹1,824"; shot 3c-spent; alive "spent list"
-adb shell input keyevent KEYCODE_BACK; sleep 2
-wait_for "cardSpent"
+# Tapping the Spent card opens the Transactions tab with the Spent chip selected.
+open_screen "cardSpent" "txnList"; wait_for "3 transactions, ₹1,824"; shot 3c-spent; alive "spent list"
 open_screen "add" "Add transaction"; shot 3-add; alive "add"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-wait_for "cardSpent"
-open_screen "tabCardBills" "cardBillsTotal"; shot 3d-card-bills; alive "card bills tab"
-open_screen "tabExpenses" "cardSpent"
+wait_for "txnList"
+open_screen "chipAll" "txnSummary"; shot 3e-all; alive "all chip"
+open_screen "tabCategories" "categoriesTotal"; shot 3d-categories; alive "categories tab"
+# A category row opens its transactions.
+open_screen "categoryRow0" "categoryChip"
+shot 3f-category-txns; alive "category transactions"
+open_screen "tabOverview" "cardSpent"
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi
-# Open the review queue if the banner is there, then a transaction.
+# The review banner opens the Needs review chip; from there, the review queue and a transaction.
 if tap_desc "1 transaction needs your review" || tap_desc "2 transactions need your review" || tap_desc "3 transactions need your review"; then
-  shot 5-review; alive "review"
-  tap_desc "Details" && { shot 6-detail; alive "detail"; }
+  shot 5-review-chip; alive "review chip"
+  if tap_desc "reviewOneByOne"; then
+    shot 5-review; alive "review"
+    tap_desc "Details" && { shot 6-detail; alive "detail"; }
+  fi
 fi
 # Fire the cash reminder notification path.
 adb shell am start -n "$PKG/.MainActivity" --ez add_cash true; sleep 3; shot 7-add-from-reminder; alive "reminder intent"

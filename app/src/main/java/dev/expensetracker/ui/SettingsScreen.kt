@@ -1,5 +1,10 @@
 package dev.expensetracker.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import dev.expensetracker.ui.theme.ThemeMode
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -70,6 +75,7 @@ fun SettingsScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onAccounts: () -> Unit,
+    onBudget: () -> Unit,
 ) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -97,8 +103,17 @@ fun SettingsScreen(
         ) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
+            Section("Appearance")
+            AppearanceSection(vm)
+
+            HorizontalDivider()
             Section("Gmail")
             GmailSection(vm, busy, context)
+
+            HorizontalDivider()
+            Section("Budgets")
+            Hint("Monthly limits per category. The Categories tab shows how each one is going.")
+            OutlinedButton(onClick = onBudget, modifier = Modifier.testTag("openBudgets")) { Text("Budgets") }
 
             HorizontalDivider()
             Section("Daily cash reminder")
@@ -146,6 +161,28 @@ fun SettingsScreen(
                 OutlinedButton(onClick = {
                     importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream"))
                 }, enabled = !busy) { Text("Import CSV") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(vm: MainViewModel) {
+    val mode by vm.themeMode.collectAsStateWithLifecycle()
+    Column(Modifier.selectableGroup()) {
+        ThemeMode.entries.forEach { m ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .selectable(selected = mode == m, onClick = { vm.setThemeMode(m) }, role = Role.RadioButton)
+                    .padding(vertical = 6.dp)
+                    .testTag("theme${m.name.lowercase().replaceFirstChar { it.uppercase() }}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = mode == m, onClick = null)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(m.label, style = MaterialTheme.typography.bodyLarge)
+                    if (m.hint.isNotEmpty()) Hint(m.hint)
+                }
             }
         }
     }
