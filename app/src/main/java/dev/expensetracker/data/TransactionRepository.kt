@@ -412,6 +412,35 @@ class TransactionRepository(private val db: AppDatabase) {
             .firstOrNull { c -> p.isAppReceipt != (c.accountId in receiptIds) }
     }
 
+    /**
+     * One-time clean-up: Gmail transactions stored twice for one payment before alerts in two
+     * mailboxes were matched (e.g. a card holder's "your add-on made a transaction" email and the
+     * add-on holder's own alert). Each pair becomes one transaction, the same one a sync would
+     * keep now: the first stored, unless only the other was edited by the user. The other email is
+     * remembered as a match, so it isn't added again. Returns how many duplicates were removed.
+     */
+    suspend fun mergeDuplicateEmailTransactions(): Int = db.withTransaction {
+        var removed = 0
+        val gone = HashSet<Long>()
+        for (t in txns.getBySource(Sources.EMAIL).sortedBy { it.id }) {
+            if (t.id in gone || t.rawText.isBlank()) continue
+            val window = 30 * 60 * 1000L
+            val twin = txns.findNear(t.amountPaise, t.isIncome, t.timestamp - window, t.timestamp + window)
+                .filter { it.id < t.id && it.id !in gone && it.source == Sources.EMAIL && it.sourceKey != t.sourceKey }
+                .firstOrNull { c -> isSamePayment(c, t.accountId, t.source, t.sourceKey, t.rawText) }
+                ?: continue
+            val edited = { x: Txn -> x.userSet || x.merchantSet || x.note.isNotBlank() }
+            val (keep, drop) = if (edited(t) && !edited(twin)) t to twin else twin to t
+            if (keep.accountId == null && drop.accountId != null) txns.update(keep.copy(accountId = drop.accountId, mode = drop.mode))
+            for (m in txns.getMatchesFor(drop.id)) { txns.deleteMatch(m.sourceKey); txns.addMatch(m.copy(txnId = keep.id)) }
+            txns.delete(drop.id)
+            txns.addMatch(SourceMatch(drop.sourceKey, keep.id, drop.source, drop.rawText))
+            gone += drop.id
+            removed++
+        }
+        removed
+    }
+
     /** Wallets that stand for a bill-pay app's receipts (Amazon Pay). */
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()

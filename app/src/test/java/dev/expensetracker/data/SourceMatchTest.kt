@@ -93,6 +93,28 @@ class SourceMatchTest {
         assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
     }
 
+    @Test fun addOnPairsStoredBeforeMatchingAreMerged() = runBlocking {
+        val holder = "Your add-on made a transaction. Alex made a transaction on their add-on Bank Federal Credit Card on 2026-12-08 15:50:59 " +
+            "Amount ₹245.00 Merchant Acme Bakery You can view the complete transaction history anytime on the app."
+        val addOn = "Your transaction was successful. Your payment on 08-12-2026 at 03:50 PM using your Bank Federal RuPay Credit Card ending in 4321 " +
+            "has been successfully processed. Amount ₹245.00 Merchant Acme Bakery Not you?"
+        // Both stored, as an earlier build did, plus a real second payment ten minutes later.
+        assertTrue(repo.ingestMessage(holder, "cards@federalbank.co.in", t0, Sources.EMAIL, "email:<a@fed>"))
+        val dao = db.txnDao()
+        val kept = dao.getBySource(Sources.EMAIL).single()
+        dao.insert(kept.copy(id = 0, sourceKey = "email:<b@fed>", rawText = addOn, timestamp = t0 + 20_000))
+        val later = addOn.replace("03:50 PM", "04:00 PM")
+        assertTrue(repo.ingestMessage(later, "cards@federalbank.co.in", t0 + 600_000, Sources.EMAIL, "email:<c@fed>"))
+        assertEquals(3, dao.getBySource(Sources.EMAIL).size)
+
+        assertEquals(1, repo.mergeDuplicateEmailTransactions())
+        val left = dao.getBySource(Sources.EMAIL)
+        assertEquals(listOf("email:<a@fed>", "email:<c@fed>"), left.map { it.sourceKey })
+        // The removed copy isn't added again by the next sync, and running again changes nothing.
+        assertTrue(repo.messageAlreadyImported("email:<b@fed>", ignoreRead = true))
+        assertEquals(0, repo.mergeDuplicateEmailTransactions())
+    }
+
     @Test fun emailStoredAsBlankPaddingIsReadAgain() = runBlocking {
         val subjectOnly = "INR 74765.31 was debited from your A/c no. XX1234.. " + " \r\n".repeat(500)
         assertTrue(repo.ingestMessage(subjectOnly, "alerts@axis.bank.in", t0, Sources.EMAIL, "email:<axis@1>"))
