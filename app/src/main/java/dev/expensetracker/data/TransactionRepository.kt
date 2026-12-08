@@ -52,8 +52,11 @@ class TransactionRepository(private val db: AppDatabase) {
         // An email that matched an SMS transaction, saved before the email's text was kept.
         txns.getMatch(sourceKey)?.let { return it.source == Sources.EMAIL && it.text.isBlank() }
         val t = txns.getBySourceKey(sourceKey) ?: return false
-        return t.source == Sources.EMAIL && t.rawText.length < SHORT_EMAIL_TEXT
+        return t.source == Sources.EMAIL && contentLength(t.rawText) < SHORT_EMAIL_TEXT
     }
+
+    /** Text length without runs of blank space (Axis emails start with ~1,500 blank characters). */
+    private fun contentLength(text: String) = text.replace(WHITESPACE, " ").trim().length
 
     /**
      * Updates an email transaction with the full text of its email: payee, reference and, if the
@@ -66,7 +69,7 @@ class TransactionRepository(private val db: AppDatabase) {
             return@withTransaction true
         }
         val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
-        if (t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
+        if (t.source != Sources.EMAIL || contentLength(text) <= contentLength(t.rawText)) return@withTransaction false
         if (t.userSet) {
             // The user's payee and category stay; only the text shown is the email's.
             txns.update(t.copy(rawText = text))
@@ -604,6 +607,7 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
         private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
+        private val WHITESPACE = Regex("""\s+""")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
         private val ISO_DATE_TIME = Regex("""\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\b""")
         private val DATE_AT_TIME = Regex("""\b(\d{2})-(\d{2})-(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([ap]m)\b""", RegexOption.IGNORE_CASE)
