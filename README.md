@@ -31,6 +31,10 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   can enter it. Reminders 3 days before and on the due day (Settings). The Overview shows
   "Card bills: N paid · M due".
 - **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
+- **App lock**: Settings > App lock asks for your fingerprint, face or the phone's screen lock (PIN,
+  pattern or password) when the app opens, and again after 1 minute away (or immediately, or 5
+  minutes). Off by default. While it's on, the app's preview is hidden in recent apps. Reminder
+  notifications don't show amounts on the lock screen. Background Gmail sync keeps working.
 - **Manual entries + daily cash reminder**: a notification every evening (default 9 PM, configurable)
   asks about cash spends and opens the add screen. Entries you added can be edited later (pencil
   icon on the transaction).

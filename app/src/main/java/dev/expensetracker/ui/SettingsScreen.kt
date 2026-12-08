@@ -5,6 +5,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
 import dev.expensetracker.ui.theme.ThemeMode
+import androidx.fragment.app.FragmentActivity
+import dev.expensetracker.security.AppLock
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -107,6 +109,10 @@ fun SettingsScreen(
             AppearanceSection(vm)
 
             HorizontalDivider()
+            Section("App lock")
+            AppLockSection(vm)
+
+            HorizontalDivider()
             Section("Gmail")
             GmailSection(vm, busy, context)
 
@@ -182,6 +188,63 @@ fun SettingsScreen(
                 }, enabled = !busy) { Text("Import CSV") }
             }
         }
+    }
+}
+
+@Composable
+private fun AppLockSection(vm: MainViewModel) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val on by vm.appLock.collectAsStateWithLifecycle()
+    val timeout by vm.appLockTimeout.collectAsStateWithLifecycle()
+    var note by remember { mutableStateOf<String?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Ask for your fingerprint, face or screen lock when opening the app",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = on,
+            onCheckedChange = { turnOn ->
+                note = null
+                when {
+                    !turnOn -> {
+                        vm.setAppLock(false)
+                        activity?.let { AppLock.applyRecentsPreview(it, false) }
+                    }
+                    !AppLock.canUse(context) -> note = "Set a screen lock (PIN, pattern or password) in your phone's settings first, then turn this on."
+                    activity != null -> AppLock.prompt(
+                        activity, "Turn on app lock",
+                        onSuccess = {
+                            vm.setAppLock(true)
+                            AppLock.applyRecentsPreview(activity, true)
+                        },
+                        onError = { note = it },
+                    )
+                }
+            },
+            modifier = Modifier.testTag("appLock"),
+        )
+    }
+    note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("appLockNote")) }
+    if (on) {
+        Text("Lock again after leaving the app", style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.selectableGroup()) {
+            AppLock.TIMEOUTS.forEach { (sec, label) ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .selectable(selected = timeout == sec, onClick = { vm.setAppLockTimeout(sec) }, role = Role.RadioButton)
+                        .padding(vertical = 6.dp)
+                        .testTag("lockAfter$sec"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = timeout == sec, onClick = null)
+                    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        }
+        Hint("While the lock is on, the app's preview is hidden in recent apps.")
     }
 }
 

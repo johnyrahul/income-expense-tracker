@@ -122,6 +122,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "cardSpent"; shot 2b-overview-dark; alive "overview dark"
 open_screen "Settings" "Gmail"
 open_screen "themeSystem" "Gmail"
+# App lock: the emulator has no screen lock, so turning it on explains that one is needed (and stays off).
+scroll_to "appLock"
+open_screen "appLock" "appLockNote"; shot 2c-app-lock; alive "app lock"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "cardSpent"
 # Tapping the Spent card opens the Transactions tab with the Spent chip selected.

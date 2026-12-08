@@ -96,6 +96,15 @@ object BillReminder {
             .setContentText(text)
             .setContentIntent(pi)
             .setAutoCancel(true)
+            // On the lock screen, show only that there's a reminder, not the amounts.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("Expense Tracker")
+                    .setContentText("You have a reminder")
+                    .build(),
+            )
             .build()
         NotificationManagerCompat.from(context).notify(2000 + bill.statement.id.toInt(), n)
         return true
