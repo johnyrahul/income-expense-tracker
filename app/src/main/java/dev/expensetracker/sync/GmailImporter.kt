@@ -114,6 +114,7 @@ class GmailImporter(
             // emails that matched an SMS transaction.
             // Version 4: SMS data removed; transactions that kept their SMS text get the email's.
             // Version 5: re-read emails stored as blank padding (Axis, before bodies were squeezed).
+            // Version 6: search the whole window again for "units allocated" emails (Groww SIPs).
             if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
             accounts.forEach { settings.gmail(it).lastScan = 0 }
             settings.emailBodyRefreshPending = true
@@ -422,7 +423,7 @@ class GmailImporter(
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
-        private const val EMAIL_RESCAN_VERSION = 5
+        private const val EMAIL_RESCAN_VERSION = 6
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
         private val syncLock = Mutex()
@@ -448,6 +449,8 @@ class GmailImporter(
             "upi", "withdraw", "purchase", "refund", "received", "statement",
             // Brokers' fund order confirmations, which name the fund a SIP debit bought.
             "order sent to amc", "investment successful", "investments are successful",
+            // Fund platforms' purchase confirmations (Groww "SIP: Units allocated"), recorded as investments.
+            "units allocated",
         )
 
         /** Parts of bank and card issuer sender addresses (matched anywhere in From). */

@@ -108,6 +108,13 @@ interface TxnDao {
     )
     suspend fun findNear(amount: Long, isIncome: Boolean, from: Long, to: Long): List<Txn>
 
+    /** Debits with an amount from [min] to [max] (fund allotments are paid a little stamp duty more). */
+    @Query(
+        """SELECT * FROM transactions WHERE amountPaise BETWEEN :min AND :max AND isIncome = 0
+           AND timestamp BETWEEN :from AND :to ORDER BY timestamp"""
+    )
+    suspend fun findDebitsBetween(min: Long, max: Long, from: Long, to: Long): List<Txn>
+
     @Query("SELECT * FROM transactions WHERE accountId = :accountId AND isIncome = 1")
     suspend fun getIncomeOn(accountId: Long): List<Txn>
 
