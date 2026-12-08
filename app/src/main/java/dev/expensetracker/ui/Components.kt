@@ -33,10 +33,11 @@ import androidx.compose.ui.unit.dp
 import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Categorizer
+import dev.expensetracker.ui.theme.LocalMoneyColors
 
-val IncomeColor = Color(0xFF1B8A5A)
-val ExpenseColor = Color(0xFFC0392B)
-val InvestedColor = Color(0xFF2E6FB7)
+val IncomeColor: Color @Composable get() = LocalMoneyColors.current.income
+val ExpenseColor: Color @Composable get() = LocalMoneyColors.current.spend
+val InvestedColor: Color @Composable get() = LocalMoneyColors.current.invest
 
 @Composable
 fun amountColor(isIncome: Boolean): Color = if (isIncome) IncomeColor else MaterialTheme.colorScheme.onSurface

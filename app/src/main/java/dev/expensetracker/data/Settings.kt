@@ -168,6 +168,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("sms_repair_version", 0)
         set(v) = prefs.edit { putInt("sms_repair_version", v) }
 
+    /** Appearance: 0 = use the phone's setting, 1 = light, 2 = dark (ThemeMode ordinal). */
+    var themeMode: Int
+        get() = prefs.getInt("theme_mode", 0)
+        set(v) = prefs.edit { putInt("theme_mode", v) }
+
     var reminderEnabled: Boolean
         get() = prefs.getBoolean("reminder_enabled", true)
         set(v) = prefs.edit { putBoolean("reminder_enabled", v) }

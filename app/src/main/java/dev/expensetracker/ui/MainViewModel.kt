@@ -83,6 +83,30 @@ data class Overview(
     fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
 }
 
+/** The bottom tabs of the main screen. */
+enum class HomeTab { OVERVIEW, CATEGORIES, TRANSACTIONS }
+
+/** The filter chips of the Transactions tab. */
+enum class TxnFilter(val label: String, val tag: String) {
+    ALL("All", "chipAll"),
+    INCOME("Income", "chipIncome"),
+    SPENT("Spent", "chipSpent"),
+    INVESTED("Invested", "chipInvested"),
+    TRANSFERS("Transfers & card bills", "chipTransfers"),
+    REVIEW("Needs review", "chipReview"),
+}
+
+/** What the Transactions tab shows: the filtered list, newest first, with its count and totals. */
+data class TxnListView(
+    val filter: TxnFilter = TxnFilter.ALL,
+    val category: String? = null,
+    val query: String = "",
+    val items: List<TxnWithAccount> = emptyList(),
+    /** Money out and in among [items] (for Spent: net of refunds, as on the Spent card). */
+    val outPaise: Long = 0,
+    val inPaise: Long = 0,
+)
+
 /** The transaction lists that the overview cards open. */
 enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
     INCOME("Income", setOf(Bucket.INCOME)),
@@ -108,6 +132,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         loadCustomCategories()
+    }
+
+    // ---- Appearance and the main screen's tabs ----
+
+    private val _themeMode = MutableStateFlow(
+        dev.expensetracker.ui.theme.ThemeMode.entries.getOrElse(settings.themeMode) { dev.expensetracker.ui.theme.ThemeMode.SYSTEM },
+    )
+    val themeMode: StateFlow<dev.expensetracker.ui.theme.ThemeMode> = _themeMode.asStateFlow()
+    fun setThemeMode(mode: dev.expensetracker.ui.theme.ThemeMode) {
+        settings.themeMode = mode.ordinal
+        _themeMode.value = mode
+    }
+
+    private val _tab = MutableStateFlow(HomeTab.OVERVIEW)
+    val tab: StateFlow<HomeTab> = _tab.asStateFlow()
+    fun showTab(tab: HomeTab) { _tab.value = tab }
+
+    private val _txnFilter = MutableStateFlow(TxnFilter.ALL)
+    private val _txnCategory = MutableStateFlow<String?>(null)
+    private val _txnQuery = MutableStateFlow("")
+    fun setTxnFilter(filter: TxnFilter) { _txnFilter.value = filter }
+    fun setTxnCategory(category: String?) { _txnCategory.value = category }
+    fun setTxnQuery(query: String) { _txnQuery.value = query }
+
+    /** Opens the Transactions tab with [filter] selected (and only [category], if given). */
+    fun openTransactions(filter: TxnFilter, category: String? = null) {
+        _txnFilter.value = filter
+        _txnCategory.value = category
+        _txnQuery.value = ""
+        _tab.value = HomeTab.TRANSACTIONS
     }
 
     private val _month = MutableStateFlow(YearMonth.now())
@@ -189,6 +243,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = current,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
+
+    /** The Transactions tab's list: this month's (or, for Needs review, every month's) filtered rows. */
+    val transactions: StateFlow<TxnListView> = combine(
+        combine(overview, needsReview) { o, review -> o to review },
+        _txnFilter,
+        _txnCategory,
+        _txnQuery,
+    ) { (o, review), filter, category, query ->
+        val base = when (filter) {
+            TxnFilter.ALL -> o.transactions
+            TxnFilter.INCOME -> o.list(OverviewList.INCOME)
+            TxnFilter.SPENT -> o.list(OverviewList.SPENT)
+            TxnFilter.INVESTED -> o.list(OverviewList.INVESTED)
+            TxnFilter.TRANSFERS -> o.list(OverviewList.MOVED) + o.list(OverviewList.CARD_BILLS)
+            // The review queue spans every month, like the banner's count.
+            TxnFilter.REVIEW -> review.filter { it.account?.ownership != Ownership.NOT_MINE }
+        }
+        val q = query.trim()
+        val items = base
+            .filter { category == null || it.txn.category == category }
+            .filter { q.isEmpty() || matches(it, q) }
+            .sortedByDescending { it.txn.timestamp }
+        val plain = category == null && q.isEmpty()
+        TxnListView(
+            filter = filter,
+            category = category,
+            query = query,
+            items = items,
+            outPaise = if (plain && filter == TxnFilter.SPENT) o.totals.spentPaise else items.filter { !it.txn.isIncome }.sumOf { it.txn.amountPaise },
+            inPaise = if (filter == TxnFilter.SPENT) 0 else items.filter { it.txn.isIncome }.sumOf { it.txn.amountPaise },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, TxnListView())
+
+    /** Search: payee, category, note, account or amount ("250", "1,499" or "1499.00"). */
+    private fun matches(t: TxnWithAccount, q: String): Boolean {
+        val digits = q.replace(",", "").removePrefix("₹").removePrefix("Rs.").trim()
+        if (digits.isNotEmpty() && digits.all { it.isDigit() || it == '.' }) {
+            val rupees = t.txn.amountPaise / 100.0
+            val asText = if (t.txn.amountPaise % 100 == 0L) (t.txn.amountPaise / 100).toString() else "%.2f".format(rupees)
+            if (asText.startsWith(digits) || "%.2f".format(rupees) == digits) return true
+        }
+        return listOf(t.txn.merchant, t.txn.category, t.txn.note, t.account?.name.orEmpty())
+            .any { it.contains(q, ignoreCase = true) }
+    }
 
     private fun TxnWithAccount.toEntry() = OverviewEntry(
         id = txn.id,

@@ -20,8 +20,11 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   "Same for this merchant", and future payments to that merchant are categorized without asking.
 - **Credit card bills aren't double counted**: card bill payments and self transfers are shown but left
   out of income and spending totals.
-- **Monthly summary**: income, spending, net, spending by category, and every transaction by day.
-  Tap one to see full details and the original message.
+- **Three tabs for the month**: Overview (income, spent, invested and left over, with the change
+  from last month), Categories (spending per category with each budget's status) and Transactions
+  (search, filter chips and every transaction by day). Tap a transaction to see full details and
+  the original email. Budgets and accounts are in Settings.
+- **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
 - **Manual entries + daily cash reminder**: a notification every evening (default 9 PM, configurable)
   asks about cash spends and opens the add screen.
 - **CSV export/import**: back up everything to a CSV file, or move it to another phone. Re-importing

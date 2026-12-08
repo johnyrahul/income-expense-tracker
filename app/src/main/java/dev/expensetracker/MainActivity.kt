@@ -26,13 +26,11 @@ import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.ui.AddScreen
 import dev.expensetracker.ui.DetailScreen
 import dev.expensetracker.ui.MainViewModel
-import dev.expensetracker.ui.OverviewList
-import dev.expensetracker.ui.OverviewListScreen
 import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
 import dev.expensetracker.ui.BudgetScreen
-import dev.expensetracker.ui.SummaryScreen
+import dev.expensetracker.ui.HomeScreen
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -46,7 +44,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
-            ExpenseTrackerTheme {
+            val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+            ExpenseTrackerTheme(themeMode) {
                 val nav = rememberNavController()
                 val addCash by openAddCash.collectAsStateWithLifecycle()
                 LaunchedEffect(addCash) {
@@ -98,7 +97,7 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
         modifier = Modifier.semantics { testTagsAsResourceId = true },
     ) {
         composable("summary") {
-            SummaryScreen(
+            HomeScreen(
                 vm = vm,
                 snackbar = snackbar,
                 onOpen = { nav.navigate("txn/$it") },
@@ -106,8 +105,6 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onReview = { nav.navigate("review") },
                 onSettings = { nav.navigate("settings") },
                 onAccounts = { nav.navigate("accounts") },
-                onBudget = { nav.navigate("budget") },
-                onOverviewList = { nav.navigate("list/${it.name}") },
             )
         }
         composable("review") {
@@ -123,14 +120,10 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 snackbar,
                 onBack = { nav.popBackStack() },
                 onAccounts = { nav.navigate("accounts") },
+                onBudget = { nav.navigate("budget") },
             )
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
         composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
-        composable("list/{kind}") { entry ->
-            val kind = runCatching { OverviewList.valueOf(entry.arguments?.getString("kind").orEmpty()) }
-                .getOrDefault(OverviewList.SPENT)
-            OverviewListScreen(vm, kind, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
-        }
     }
 }
