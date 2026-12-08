@@ -34,10 +34,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.Ownership
+import dev.expensetracker.parser.Bucket
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -73,6 +79,9 @@ fun SummaryScreen(
     val gmail by vm.gmail.collectAsStateWithLifecycle()
     val unreviewedAccounts by vm.unreviewedAccounts.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
+    // Two tabs: the month's spending, and the credit card bills paid (kept apart: the card spends
+    // they pay for were counted when they were made).
+    var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
         topBar = {
@@ -128,7 +137,17 @@ fun SummaryScreen(
                 }
             }
             item {
+                TabRow(selectedTabIndex = tab) {
+                    Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Expenses") }, modifier = Modifier.testTag("tabExpenses"))
+                    Tab(tab == 1, onClick = { tab = 1 }, text = { Text("Card bills") }, modifier = Modifier.testTag("tabCardBills"))
+                }
+            }
+            item {
                 MonthHeader(summary.month, vm::previousMonth, vm::nextMonth)
+            }
+            if (tab == 1) {
+                cardBills(overview, onOpen)
+                return@LazyColumn
             }
             item {
                 val all = listOf<Account?>(null) + accounts.filter { it.ownership != Ownership.NOT_MINE }
@@ -143,7 +162,11 @@ fun SummaryScreen(
             }
             item { Totals(overview, onOverviewList) }
             if (overview.totals.movedCount > 0) {
-                item { MovedLine(overview.totals.movedCount, overview.month) { onOverviewList(OverviewList.MOVED) } }
+                item {
+                    OverviewLine("Self transfers & lending: ${overview.totals.movedCount} ${period(overview.month)}", "movedLine") {
+                        onOverviewList(OverviewList.MOVED)
+                    }
+                }
             }
             if (budget.lines.isNotEmpty()) {
                 item { BudgetBanner(budget, onBudget) }
@@ -164,7 +187,8 @@ fun SummaryScreen(
                 }
             }
             item { SectionTitle("Transactions") }
-            if (summary.transactions.isEmpty()) {
+            val spending = summary.transactions.filter { overview.buckets[it.txn.id] != Bucket.CARD_BILL }
+            if (spending.isEmpty()) {
                 item {
                     Text(
                         "No transactions this month. Connect Gmail in Settings, or add one manually.",
@@ -173,7 +197,7 @@ fun SummaryScreen(
                     )
                 }
             }
-            val byDay = summary.transactions.groupBy { it.txn.timestamp.toLocalDate() }
+            val byDay = spending.groupBy { it.txn.timestamp.toLocalDate() }
             byDay.forEach { (day, list) ->
                 item(key = "d-$day") {
                     Text(
@@ -186,6 +210,44 @@ fun SummaryScreen(
                 items(list, key = { it.txn.id }) { TxnRow(it) { onOpen(it.txn.id) } }
             }
         }
+    }
+}
+
+/** The Card bills tab: the month's credit card bill payments, by day, with their total. */
+private fun androidx.compose.foundation.lazy.LazyListScope.cardBills(overview: Overview, onOpen: (Long) -> Unit) {
+    val bills = overview.list(OverviewList.CARD_BILLS).sortedByDescending { it.txn.timestamp }
+    item {
+        Column(Modifier.padding(16.dp).testTag("cardBillsTotal")) {
+            val n = overview.totals.cardBillCount
+            Text(
+                "${formatPaise(overview.totals.cardBillPaise)} paid" + if (n > 0) " ($n ${if (n == 1) "bill" else "bills"})" else "",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Credit card bills paid ${period(overview.month)}, and the cards' payment-received alerts. " +
+                    "Not counted as spending: the card spends they pay for already are.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider()
+    }
+    if (bills.isEmpty()) {
+        item {
+            Text("No card bills paid this month.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    bills.groupBy { it.txn.timestamp.toLocalDate() }.forEach { (day, list) ->
+        item(key = "cb-$day") {
+            Text(
+                formatDay(day),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+            )
+        }
+        items(list, key = { "cb-" + it.txn.id }) { TxnRow(it) { onOpen(it.txn.id) } }
     }
 }
 
@@ -310,16 +372,19 @@ private fun TotalCard(
     }
 }
 
+private fun period(month: YearMonth) =
+    if (month == YearMonth.now()) "this month" else "in " + month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+
+/** A tappable line under the totals that opens one overview list. */
 @Composable
-private fun MovedLine(count: Int, month: YearMonth, onClick: () -> Unit) {
-    val period = if (month == YearMonth.now()) "this month" else "in " + month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+private fun OverviewLine(text: String, tag: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("movedLine"),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Transfers & card bills: $count $period",
+            text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),

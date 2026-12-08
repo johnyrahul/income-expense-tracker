@@ -36,7 +36,9 @@ class MonthOverviewTest {
         assertEquals(100_000_00L, t.incomePaise)
         assertEquals(1_500_00L, t.spentPaise)
         assertEquals(5_000_00L, t.investedPaise)
-        assertEquals(2, t.movedCount)
+        assertEquals(0, t.movedCount)
+        assertEquals(10_000_00L, t.cardBillPaise)
+        assertEquals(1, t.cardBillCount)
         assertEquals((100_000 - 1_500 - 5_000) * 100L, t.leftOverPaise)
     }
 
@@ -116,5 +118,23 @@ class MonthOverviewTest {
     fun ordinals() {
         assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "30th", "31st"),
             listOf(1, 2, 3, 4, 11, 12, 13, 21, 22, 30, 31).map(MonthOverview::ordinal))
+    }
+
+    @Test
+    fun cardBillsAreTheirOwnTotal() {
+        val list = listOf(
+            // Two bills paid from the bank; only one card sent "payment received".
+            e(74_765, false, "2026-12-04", Categorizer.CARD_BILL, "CRED Club"),
+            e(34_200, false, "2026-12-04", Categorizer.CARD_BILL, "CRED Club"),
+            e(34_200, true, "2026-12-04", Categorizer.CARD_BILL),
+            e(3_000, false, "2026-12-03", Categorizer.SELF_TRANSFER),
+        )
+        val b = MonthOverview.buckets(list)
+        assertEquals(3, b.values.count { it == Bucket.CARD_BILL })
+        val t = MonthOverview.totals(list, b)
+        assertEquals(108_965_00L, t.cardBillPaise)
+        assertEquals(2, t.cardBillCount)
+        assertEquals(1, t.movedCount)
+        assertEquals(0L, t.spentPaise)
     }
 }
