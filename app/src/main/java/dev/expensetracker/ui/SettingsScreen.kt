@@ -160,9 +160,10 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
     if (gmail.accounts.isEmpty()) {
         Hint("Reads bank and card alert emails from your Gmail with an app password. The mailbox is opened read-only and emails are parsed on this phone only. You can connect more than one Gmail account.")
     }
-    GmailProgress(gmail)
+    // Progress before the sync knows which account it's on ("Connecting to Gmail…").
+    if (gmail.syncing == null) GmailProgress(gmail)
     gmail.accounts.forEach { account ->
-        GmailAccountCard(account)
+        GmailAccountCard(account, gmail)
         if (account.needsSignIn) {
             Text(
                 "Gmail no longer accepts the saved app password for ${account.email} (it may have been revoked). Create a new one and enter it below.",
@@ -174,6 +175,13 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
             GmailForm(account.email, busy, context, onDone = { formFor = null }, vm = vm, fixedAddress = true)
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!account.needsSignIn) {
+                    TextButton(
+                        onClick = { vm.syncGmailAccount(account.email) },
+                        enabled = gmail.syncing != account.email && !gmail.isQueued(account.email),
+                        modifier = Modifier.testTag("syncAccount"),
+                    ) { Text("Sync now") }
+                }
                 TextButton(onClick = { formFor = account.email }) { Text("Change password") }
                 TextButton(onClick = { vm.disconnectGmail(account.email) }) { Text("Disconnect") }
             }
@@ -186,7 +194,7 @@ private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.cont
         GmailForm("", busy, context, onDone = { formFor = null }, vm = vm, fixedAddress = false, canCancel = gmail.accounts.isNotEmpty())
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (gmail.canSync) OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
+            if (gmail.canSync && gmail.accounts.size > 1) OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Sync all") }
             TextButton(onClick = { formFor = "" }, modifier = Modifier.testTag("addGmail")) { Text("Add another Gmail account") }
         }
         Hint("Gmail is checked when you open the app (if not checked in the last 10 minutes) and every 2 hours in the background. You can also tap the sync button on the home screen.")
@@ -245,10 +253,11 @@ private fun GmailForm(
     if (canCancel) TextButton(onClick = onDone) { Text("Cancel") }
 }
 
-/** What a running Gmail sync is doing, for all accounts. */
+/** What a running Gmail sync is doing, for all accounts or (with [account]) for that account. */
 @Composable
-private fun GmailProgress(gmail: MainViewModel.GmailUi) {
-    gmail.activity?.let {
+private fun GmailProgress(gmail: MainViewModel.GmailUi, account: String? = null) {
+    // Within an account's card the stage needs no "(address)".
+    gmail.activity?.let { if (account == null) it else it.replace(" ($account)", "") }?.let {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("gmailProgress"))
@@ -264,10 +273,14 @@ private fun GmailProgress(gmail: MainViewModel.GmailUi) {
 
 /** One account's status: address, last check, last error. */
 @Composable
-private fun GmailAccountCard(account: MainViewModel.GmailAccountUi) {
+private fun GmailAccountCard(account: MainViewModel.GmailAccountUi, gmail: MainViewModel.GmailUi) {
     Card(Modifier.fillMaxWidth().testTag("gmailStatus")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Connected: ${account.email}", style = MaterialTheme.typography.bodyMedium)
+            when {
+                gmail.syncing == account.email -> GmailProgress(gmail, account.email)
+                gmail.isQueued(account.email) -> Hint("Waiting to sync…")
+            }
             if (account.lastCheckAt > 0) {
                 Hint("Last check: ${formatWhen(account.lastCheckAt)}. Looked at ${account.lastScanned} emails, added ${account.lastAdded} transactions.")
             } else {

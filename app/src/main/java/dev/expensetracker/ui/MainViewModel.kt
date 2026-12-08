@@ -364,7 +364,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         /** Emails done and total while a sync is reading them (total 0 when not known). */
         val done: Int = 0,
         val total: Int = 0,
+        /** The account the running sync is reading, or null. */
+        val syncing: String? = null,
+        /** Accounts waiting to be synced. */
+        val queued: Set<String> = emptySet(),
     ) {
+        /** Whether [address] is waiting for a sync that hasn't reached it yet. */
+        fun isQueued(address: String) = address != syncing && address in queued
+
         /** Some account can be synced (connected, password not rejected). */
         val canSync: Boolean get() = accounts.any { !it.needsSignIn }
         /** Gmail rejected some account's saved app password. */
@@ -393,8 +400,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val _gmail = MutableStateFlow(gmailSnapshot())
     /** Gmail status, with the live progress of any running sync (including background ones). */
-    val gmail: StateFlow<GmailUi> = combine(_gmail, GmailImporter.progress) { g, p ->
-        if (p == null) g else g.copy(activity = progressText(p), done = p.done, total = p.total)
+    val gmail: StateFlow<GmailUi> = combine(_gmail, GmailImporter.progress, GmailImporter.queued) { g, p, q ->
+        val withQueue = g.copy(queued = if (p == null) emptySet() else q)
+        if (p == null) withQueue else withQueue.copy(activity = progressText(p), done = p.done, total = p.total, syncing = p.account)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, _gmail.value)
 
     private fun progressText(p: GmailImporter.Progress): String =
@@ -431,8 +439,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         account.needsSignIn = false
         account.clearError()
         connectError = ""
+        refreshGmailState()
         _message.value = "Connected ${account.address}. Fetching bank alerts…"
-        startGmailSync(announce = false)
+        startGmailSync(announce = false, address = account.address)
     }
 
     fun disconnectGmail(address: String) {
@@ -449,6 +458,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun syncGmail() = startGmailSync(announce = true)
 
+    /** Syncs one account now (after the account being read, if a sync is running). */
+    fun syncGmailAccount(address: String) = startGmailSync(announce = true, address = address)
+
     /** Fetches new alerts when the app opens, if Gmail wasn't checked in the last 10 minutes. */
     fun syncGmailIfStale() {
         if (!settings.gmailCanSync) return
@@ -458,8 +470,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var announceSync = false
 
-    private fun startGmailSync(announce: Boolean) {
+    private fun startGmailSync(announce: Boolean, address: String? = null) {
         if (!settings.gmailConnected) return
+        GmailImporter.request(if (address == null) settings.gmailAccounts else listOf(address))
         announceSync = announceSync || announce
         if (GmailImporter.progress.value == null) refreshGmailState("Waiting for the network…")
         SyncWorker.runNow(app)
