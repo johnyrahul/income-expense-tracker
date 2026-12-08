@@ -446,4 +446,23 @@ class EmailAlertsTest {
         assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
         assertEquals("Food & Dining", Categorizer.categorize(t, text).category)
     }
+
+    @Test fun credPaymentConfirmationIsIgnored() {
+        // The bank's own debit ("... to CRED Club") is the record; CRED's receipt would repeat it.
+        assertNull(TransactionParser.parse(
+            "your credit card bill payment was successful. Your credit card payment was successful in 5.8 seconds YES Bank •••• 1234 " +
+                "payment details amount paid ₹74,790.31 payment date Dec 04, 2026 credited to card Dec 04, 2026 Payment Method: UPI",
+            "protect@cred.club",
+        ))
+    }
+
+    @Test fun axisUpiToAMaskedAccountHasNoPayeeFromTheFooter() {
+        val text = "INR 30000.00 was debited from your A/c no. XX1234.. 06-12-2026 Dear Customer, Here's the summary of your transaction: " +
+            "Amount Debited: INR 30000.00 Account Number: XX1234 Date & Time: 06-12-26, 15:01:16 IST Transaction Info: UPI/P2A/612700000000/XXX109999 " +
+            "If this transaction was not initiated by you: To block UPI: SMS BLOCKUPI <Customer ID> to +919951860002 from your registered mobile number."
+        val t = parse(text, "alerts@axis.bank.in")
+        assertNull(t.merchant)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(CategoryGuess(Categorizer.TRANSFERS, false), Categorizer.categorize(t, text))
+    }
 }

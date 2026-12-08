@@ -129,7 +129,7 @@ object TransactionParser {
         Regex(""";\s*([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+debited""", RegexOption.IGNORE_CASE),
     )
     private val NOT_A_NAME = Regex(
-        """^(inform you\b.*|check your\b.*|your\b.*|their\b.*|avoid\b.*|by clicking\b.*|mrs?|ms|miss|customer|your|ur|the|a/?c|acct|account|card|bank|rs\.?|inr|upi|vpa|neft|imps|rtgs|you|xx\w*|\d+|.*\b(a/?c|acct|account)\b.*|(net ?banking|mobile ?banking|debit card|credit card).*)$""",
+        """^(upi/.*|inform you\b.*|check your\b.*|your\b.*|their\b.*|avoid\b.*|by clicking\b.*|mrs?|ms|miss|customer|your|ur|the|a/?c|acct|account|card|bank|rs\.?|inr|upi|vpa|neft|imps|rtgs|you|xx\w*|\d+|.*\b(a/?c|acct|account)\b.*|(net ?banking|mobile ?banking|debit card|credit card).*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -137,7 +137,7 @@ object TransactionParser {
      * @param sender SMS sender id (e.g. "VM-HDFCBK") or email From address, used to identify the bank.
      */
     /** Payment apps (CRED) repeat what the bank and the card already reported. */
-    private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
+    private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)|@cred\.club$""", RegexOption.IGNORE_CASE)
 
     /** Senders that never report the user's own money moving (EPFO passbook updates). */
     private val NON_TRANSACTION_SENDER = Regex("""(?:^|-)(epfo\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
@@ -160,7 +160,7 @@ object TransactionParser {
      * or an OTP message.
      */
     private val FOOTER = Regex(
-        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|\bp\.\s?s\.\s).*""",
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|\bp\.\s?s\.\s).*""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 
