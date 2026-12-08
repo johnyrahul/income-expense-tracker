@@ -33,7 +33,7 @@ object StatementParser {
     private val CARD_WORDS = Regex("""\bcredit\s*card\b|\bcard\b""", RegexOption.IGNORE_CASE)
     /** Savings account and mutual fund statements, and other emails that only mention a statement. */
     private val NOT_A_CARD_STATEMENT = Regex(
-        """\b(?:savings|current|salary)\s+(?:a/?c|account)\b.{0,40}\bstatement\b|\baccount statement\b|\bconsolidated account statement\b|\bmutual fund\b|\bfolio\b|\bdemat\b|\bloan account\b|\binterest certificate\b|\btax\b.{0,20}\bstatement\b|\bnsdl\b|\bcdsl\b""",
+        """\b(?:savings|current|salary)\s+(?:a/?c|account)\b.{0,40}\bstatement\b|\baccount statement\b|\bconsolidated account statement\b|\bmutual fund\b|\bfolio\b|\bdemat\b|\bloan account\b|\binterest certificate\b|\btax\b.{0,20}\bstatement\b|\bnsdl\b|\bcdsl\b|\breward\s+points?\s+(?:e-?)?statement\b|\bpoints\s+worth\b""",
         RegexOption.IGNORE_CASE,
     )
     /** A payment confirmation or a card spend alert that happens to say "statement" in its footer. */
@@ -72,6 +72,9 @@ object StatementParser {
         // "XX1234", "XXXX-3007", "•••• 1537" (CRED), "xxxx-3007" (Kiwi).
         Regex("""(?<![A-Za-z0-9])[xX*•●]{2,}\s?-?\s?(\d{4})(?!\d)"""),
     )
+
+    /** Reward points, savings account and other statements that aren't a card bill. */
+    fun isNotACardBill(text: String): Boolean = NOT_A_CARD_STATEMENT.containsMatchIn(TransactionParser.stripBoilerplate(text))
 
     fun parse(text: String, sender: String?, received: LocalDate): ParsedStatement? {
         val clean = TransactionParser.stripBoilerplate(text)

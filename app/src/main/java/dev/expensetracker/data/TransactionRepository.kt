@@ -522,8 +522,7 @@ class TransactionRepository(private val db: AppDatabase) {
             // The bank, CRED and Kiwi can each send the same bill: same card, and the same
             // statement date or due date.
             val same = statements.getAll().firstOrNull { s ->
-                (kotlin.math.abs(s.statementDate - statementDay) <= 3 || (dueDay != null && s.dueDate == dueDay)) &&
-                    (if (card != null) s.accountId == card.id else s.bank == p.bank.orEmpty() && s.last4 == p.cardLast4.orEmpty())
+                sameBill(s, card?.id, p.bank.orEmpty(), p.cardLast4.orEmpty(), statementDay, dueDay, p.totalDuePaise)
             }
             if (same != null) {
                 statements.update(
@@ -558,7 +557,13 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     suspend fun repairStatements() = db.withTransaction {
         val zone = ZoneId.systemDefault()
-        val fixed = statements.getAll().map { st ->
+        val all = statements.getAll().filter { st ->
+            // Reward points statements and the like, recorded by an earlier build.
+            val drop = StatementParser.isNotACardBill(st.rawText) && !st.userPaid && st.userTotalPaise == null
+            if (drop) { statements.delete(st.id); markEmailRead(st.sourceKey) }
+            !drop
+        }
+        val fixed = all.map { st ->
             val near = if (st.statementDate > 0) LocalDate.ofEpochDay(st.statementDate) else LocalDate.now(zone)
             val p = StatementParser.parse(st.rawText, null, near) ?: return@map st
             val bank = p.bank ?: st.bank.ifEmpty { null }
@@ -575,10 +580,7 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         val kept = ArrayList<CardStatement>()
         for (st in fixed.sortedBy { it.id }) {
-            val same = kept.indexOfFirst { k ->
-                (if (k.accountId != null || st.accountId != null) k.accountId == st.accountId else k.bank == st.bank && k.last4 == st.last4) &&
-                    (kotlin.math.abs(k.statementDate - st.statementDate) <= 3 || (k.dueDate != null && k.dueDate == st.dueDate))
-            }
+            val same = kept.indexOfFirst { k -> sameBill(k, st.accountId, st.bank, st.last4, st.statementDate, st.dueDate, st.totalDuePaise) }
             if (same < 0) { kept += st; continue }
             val k = kept[same]
             val merged = k.copy(
@@ -595,6 +597,18 @@ class TransactionRepository(private val db: AppDatabase) {
             statements.delete(st.id)
             markEmailRead(st.sourceKey)
         }
+    }
+
+    /**
+     * Whether [s] is the same bill as the one described: the same card, and the same statement
+     * date or due date. A replaced card's bill can come under both the old and new number, so the
+     * same bank with the same due date and the same amount is the same bill too.
+     */
+    private fun sameBill(s: CardStatement, accountId: Long?, bank: String, last4: String, statementDay: Long, dueDay: Long?, total: Long?): Boolean {
+        val sameCard = if (s.accountId != null || accountId != null) s.accountId == accountId else s.bank == bank && s.last4 == last4
+        val sameCycle = kotlin.math.abs(s.statementDate - statementDay) <= 3 || (dueDay != null && s.dueDate == dueDay)
+        if (sameCard && sameCycle) return true
+        return bank.isNotEmpty() && s.bank == bank && dueDay != null && s.dueDate == dueDay && total != null && s.totalDuePaise == total
     }
 
     /** Whether the email [key] was recorded as a statement, or as a transaction. */

@@ -52,6 +52,6 @@ class ExpenseTrackerApp : Application() {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
         const val EMAIL_REPAIR_VERSION = 4
         /** Bump to re-read stored card statements once after statement parser fixes. */
-        const val STATEMENT_REPAIR_VERSION = 1
+        const val STATEMENT_REPAIR_VERSION = 2
     }
 }
