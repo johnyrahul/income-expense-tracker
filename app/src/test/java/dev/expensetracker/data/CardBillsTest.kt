@@ -53,12 +53,9 @@ class CardBillsTest {
         assertEquals(card.id, s.accountId)
         assertEquals(1_499_00L, s.totalDuePaise)
 
-        fun bill(today: LocalDate) = CardBillBuilder.build(
-            db.statementDao().getAll(),
-            runBlocking { repo.getCardPayments(0) },
-            db.accountDao().getAll(),
-            today,
-        ).single()
+        fun bill(today: LocalDate) = runBlocking {
+            CardBillBuilder.build(db.statementDao().getAll(), repo.getCardPayments(0), db.accountDao().getAll(), today).single()
+        }
         assertEquals(BillStatus.UNPAID, bill(LocalDate.of(2026, 12, 10)).status)
         assertEquals(BillStatus.OVERDUE, bill(LocalDate.of(2026, 12, 29)).status)
 
