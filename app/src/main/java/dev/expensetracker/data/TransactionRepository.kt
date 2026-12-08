@@ -276,7 +276,7 @@ class TransactionRepository(private val db: AppDatabase) {
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
 
-    private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
+    private suspend fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
         // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
         // the times differ, e.g. several same-amount SIP debits a few seconds apart.
