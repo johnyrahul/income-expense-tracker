@@ -28,27 +28,40 @@ object Categorizer {
     )
 
     private val EXPENSE_RULES: List<Pair<String, List<String>>> = listOf(
-        "Food & Dining" to listOf("swiggy", "zomato", "restaurant", "cafe", "dominos", "domino's", "pizza", "mcdonald", "kfc", "starbucks", "burger", "eatsure", "chaayos", "haldiram", "biryani", "bakery", "food"),
-        "Groceries" to listOf("bigbasket", "blinkit", "zepto", "dmart", "instamart", "grocery", "grofers", "jiomart", "more retail", "reliance fresh", "spencer", "nature's basket", "supermarket", "kirana", "bbnow"),
+        "Food & Dining" to listOf("swiggy", "zomato", "restaurant", "cafe", "dominos", "domino's", "pizza", "mcdonald", "kfc", "starbucks", "burger", "eatsure", "chaayos", "haldiram", "biryani", "bakery", "food",
+            // Kerala "hotels" are restaurants; card alerts cut names short ("MALABAR PRIME REST").
+            "hotel", "resta", "rest", "bakes", "cakes", "sweets"),
+        "Groceries" to listOf("bigbasket", "blinkit", "zepto", "dmart", "instamart", "grocery", "grofers", "jiomart", "more retail", "reliance fresh", "spencer", "nature's basket", "supermarket", "super market", "kirana", "bbnow",
+            "stores", "margin free", "margin fre", "marginfree", "fruits", "vegetables", "vegitables", "provision"),
         "Shopping" to listOf("amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "tata cliq", "croma", "reliance digital", "decathlon", "ikea", "lifestyle", "westside", "zara", "h&m", "uniqlo", "lenskart"),
-        "Fuel" to listOf("petrol", "fuel", "hpcl", "bpcl", "indian oil", "iocl", "shell", "nayara", "filling station"),
-        "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "toll", "parking", "namma yatri", "bmtc", "best bus"),
-        "Bills & Utilities" to listOf("electricity", "bescom", "tneb", "msedcl", "tata power", "adani elec", "airtel", "jio", "vodafone", "bsnl", "broadband", "act fibernet", "recharge", "dth", "tata play", "water bill", "indane", "bharatgas", "hp gas", "postpaid", "bill pay", "billdesk", "bbps"),
+        "Fuel" to listOf("petrol", "fuel", "hpcl", "bpcl", "indian oil", "iocl", "shell", "nayara", "filling station", "fuels", "petro"),
+        "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "toll", "parking", "namma yatri", "bmtc", "best bus", "national highways", "nhai"),
+        "Bills & Utilities" to listOf("electricity", "bescom", "tneb", "msedcl", "tata power", "adani elec", "airtel", "jio", "vodafone", "bsnl", "broadband", "act fibernet", "recharge", "dth", "tata play", "water bill", "indane", "bharatgas", "hp gas", "postpaid", "bill pay", "billdesk", "bbps",
+            "air fiber", "airfiber", "fiber",
+            // Bank account charges (user's choice, 2026-12-08).
+            "ser chgs", "service charge", "service charges", "aqb", "sms chgs", "sms charges"),
         "Rent" to listOf("rent", "nobroker", "housing.com", "maintenance"),
         "Entertainment" to listOf("netflix", "spotify", "hotstar", "prime video", "primevideo", "bookmyshow", "pvr", "inox", "youtube", "sonyliv", "zee5", "jiocinema", "steam", "playstation"),
-        "Health" to listOf("pharmacy", "apollo", "medplus", "hospital", "clinic", "1mg", "pharmeasy", "netmeds", "diagnostic", "practo", "cult.fit", "cultfit", "gym"),
-        "Travel" to listOf("makemytrip", "goibibo", "cleartrip", "indigo", "air india", "vistara", "akasa", "spicejet", "oyo", "airbnb", "booking.com", "yatra", "ixigo", "hotel"),
+        "Health" to listOf("pharmacy", "apollo", "medplus", "hospital", "clinic", "1mg", "pharmeasy", "netmeds", "diagnostic", "practo", "cult.fit", "cultfit", "gym",
+            "medical", "medicals", "medic", "med", "dental", "eye cli", "eye care"),
+        "Travel" to listOf("makemytrip", "goibibo", "cleartrip", "indigo", "air india", "vistara", "akasa", "spicejet", "oyo", "airbnb", "booking.com", "yatra", "ixigo"),
         "Education" to listOf("school", "college", "university", "udemy", "coursera", "byju", "unacademy", "tuition"),
         "EMI & Loans" to listOf("emi", "loan", "bajaj fin", "nach", "ach d"),
-        "Investments" to listOf("zerodha", "groww", "upstox", "mutual fund", "nps", "kuvera", "indmoney", "smallcase", "ppf", "angel one", "iccl", "nse clearing", "bse"),
-        "Insurance" to listOf("insurance", "lic of india", "policybazaar", "hdfc life", "icici pru", "star health", "acko"),
+        "Investments" to listOf("zerodha", "groww", "upstox", "mutual fund", "nps", "kuvera", "indmoney", "smallcase", "ppf", "angel one", "iccl", "nse clearing", "bse",
+            // LIC policies are savings plans, so the premium is an investment (user's choice, 2026-12-08).
+            "lic of india", "life insurance corporation"),
+        "Insurance" to listOf("insurance", "policybazaar", "hdfc life", "icici pru", "star health", "acko"),
         "Personal Care" to listOf("salon", "urban company", "urbanclap", "spa"),
         "Cash Withdrawal" to listOf("atm", "cash withdrawal", "withdrawn"),
     )
 
     private val INCOME_RULES: List<Pair<String, List<String>>> = listOf(
-        "Salary" to listOf("salary", "sal for", "payroll", "sal cr"),
-        "Refund" to listOf("refund", "reversal", "reversed", "cashback"),
+        "Salary" to listOf("salary", "sal for", "payroll", "sal cr", "rzpx"),
+        "Refund" to listOf(
+            "refund", "reversal", "reversed", "cashback",
+            // Money back from a shop, or an insurance claim: it offsets spending, it isn't income.
+            "flipkart", "amazon", "myntra", "lombard", "insurance", "claim", "star health", "hdfc ergo",
+        ),
         "Interest" to listOf("interest", "int.pd", "int pd", "int cr"),
         "Investments" to listOf("dividend", "redemption", "zerodha", "groww", "mutual fund"),
     )
@@ -88,7 +101,7 @@ object Categorizer {
     )
     private val NACH = Regex("""\b(e-?nach|nach|ach\s*d|ach\s*-?\s*dr?|ecs|auto[- ]?debit|standing instruction|si\s+debit|mandate)\b""", RegexOption.IGNORE_CASE)
     private val FUND_PAYEE = Regex(
-        """\b(\w*mf|mutual\s*fund|\w*amc|asset management|sip|iccl|indian clearing|bse(?:\s+limited)?|bse\s*(star)?\s*mf|bsestarmf|nse\s*clearing|cams|kfin\w*|groww|zerodha|kuvera|paytm money|nps|pension)\b""",
+        """\b(\w*mf|mutual\s*fund|\w*amc|asset management|sip|iccl|indian clearing|bse(?:\s+limited)?|bse\s*(star)?\s*mf|bsestarmf|nse\s*clearing|cams|kfin\w*|groww|zerodha|kuvera|paytm money|nps|pension|lic of india|life insurance corporation)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -103,10 +116,20 @@ object Categorizer {
         match(rules, merchant)?.let { return CategoryGuess(it, confident = true) }
         if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.ATM) return CategoryGuess("Cash Withdrawal", true)
         // A keyword elsewhere in the message: trusted unless the message names a different merchant.
-        match(rules, text)?.let { return CategoryGuess(it, confident = txn.type == TxnType.CREDIT || txn.merchant.isNullOrBlank()) }
+        match(rules, text)?.let {
+            // Payroll services (RazorpayX "RZPX") also pay out small refunds: only a large credit is surely salary.
+            if (it == "Salary" && txn.amountPaise < MIN_SALARY_PAISE) return CategoryGuess(it, confident = false)
+            return CategoryGuess(it, confident = txn.type == TxnType.CREDIT || txn.merchant.isNullOrBlank())
+        }
 
         // Card spends (including RuPay cards on UPI) go to a merchant, never a personal transfer.
-        if (txn.accountKind == AccountKind.CREDIT_CARD) return CategoryGuess(OTHER, confident = false)
+        if (txn.accountKind == AccountKind.CREDIT_CARD) {
+            // A card on UPI paying a person's name is a small shop's QR code: a small one is surely that.
+            if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.UPI && looksLikePerson(txn.merchant)) {
+                return CategoryGuess(LOCAL_SHOP, confident = txn.amountPaise < SMALL_SHOP_PAISE)
+            }
+            return CategoryGuess(OTHER, confident = false)
+        }
 
         // UPI/IMPS/NEFT to or from a person: a transfer. To an unknown business: ask.
         // ("Sent Rs.X From HDFC Bank A/C *1234 To NAME" names no mode: still a bank transfer.)
@@ -120,6 +143,9 @@ object Categorizer {
         }
         return CategoryGuess(OTHER, confident = false)
     }
+
+    private const val MIN_SALARY_PAISE = 10_000_00L
+    private const val SMALL_SHOP_PAISE = 2_000_00L
 
     private val P2M = Regex("""\bupi/p2m/""", RegexOption.IGNORE_CASE)
     private val BUSINESS_WORD = Regex(

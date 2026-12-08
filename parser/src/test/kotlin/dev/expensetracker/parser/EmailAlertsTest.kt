@@ -253,4 +253,96 @@ class EmailAlertsTest {
             "alerts@hdfcbank.net",
         ))
     }
+
+    // --- Categories the user chose in the review (2026-12-08) ----------------------------------
+
+    private fun yesCardSpend(merchant: String) =
+        "YES BANK - Transaction Alert. INR 120.00 has been spent on your YES BANK Credit Card ending with 1234 at UPI_$merchant on 06-10-2026 at 08:30:55 pm. Avl Bal INR 315,094.93."
+
+    private fun yesCategory(merchant: String) = category(yesCardSpend(merchant), "alerts@yes.bank.in")
+
+    @Test fun neighbourhoodShopsAreGroceries() {
+        for (m in listOf("P K P STORES", "KWALITY MARGIN FRE", "KWALITY MARGINFREE", "ELITE SUPER MARKET", "JJAYADEVAN FRUITS", "BINOJ VEGITABLES A", "DURGA VEGETABLES")) {
+            val g = yesCategory(m)
+            assertEquals(m, "Groceries", g.category)
+            assertTrue(m, g.confident)
+        }
+    }
+
+    @Test fun medicalsAndDentalAreHealth() {
+        for (m in listOf("C M MEDICALS", "GOOD SAMARITAN MED", "CHERUPUSHPAM MEDIC", "HYGEA MEDICALS", "THATTIL DENTAL CAR")) {
+            assertEquals(m, "Health", yesCategory(m).category)
+        }
+    }
+
+    @Test fun keralaHotelIsARestaurant() {
+        for (m in listOf("STAR HOTEL", "RUCHIMELAM HOTEL A", "MALABAR PRIME REST", "THE RICEBOWL RESTA")) {
+            assertEquals(m, "Food & Dining", yesCategory(m).category)
+        }
+    }
+
+    @Test fun licPremiumIsAnInvestment() {
+        val text = "View: Account update for your HDFC Bank A/c. HDFC BANK --> Dear Customer, Greetings from HDFC Bank! Rs. INR 13,367.00 is deducted " +
+            "from your account ending XX1234 and added to ACH D- LIC OF INDIA-3172194121126 account on 28-NOV-2026. The available balance in your account is Rs. INR 3,076.60."
+        val g = category(text, "alerts@hdfcbank.bank.in")
+        assertEquals("Investments", g.category)
+        assertTrue(g.confident)
+    }
+
+    @Test fun payrollCreditIsSalary() {
+        val text = "Credit transaction alert for Axis Bank A/c. 31-07-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your " +
+            "A/c no. XX1234 has been credited with INR 267488.00 on 31-07-2026 at 13:35:57 IST by NEFT/IDFB6212M5503432/RZPX. To check your available balance, please click here ."
+        val g = category(text, "alerts@axisbank.com")
+        assertEquals("Salary", g.category)
+        assertTrue(g.confident)
+        // A small payout through the same service may be a refund: ask.
+        val small = category(text.replace("267488.00", "450.00"), "alerts@axisbank.com")
+        assertEquals("Salary", small.category)
+        assertFalse(small.confident)
+    }
+
+    // --- Batch 2 (2026-12-08) ------------------------------------------------------------------
+
+    @Test fun shopCreditIsARefund() {
+        val g = category(
+            "New Deposit Alert: Check your A/c balance now!. HDFC BANK --> Dear Customer, You have received a credit in your HDFC Bank account. " +
+                "Details of the transaction: Amount received: INR 50,503.60 Account: XX1234 Date: 21-AUG-2026 Reference Details: FLIPKART PAYMENTS GURGAON IN Available Balance: INR 72,639.28",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Refund", g.category)
+    }
+
+    @Test fun insuranceClaimIsARefund() {
+        val g = category(
+            "New Deposit Alert: Check your A/c balance now!. HDFC BANK --> Dear Customer, You have received a credit in your HDFC Bank account. " +
+                "Details of the transaction: Amount received: INR 5,900.00 Account: XX1234 Date: 16-OCT-2026 Reference Details: NEFT Cr-ICIC0099999-ICICI LOMBARD GENERAL INSURANCE CO LTD-A CUSTOMER",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Refund", g.category)
+    }
+
+    @Test fun bankServiceChargesAreBills() {
+        val g = category(
+            "View: Account update for your HDFC Bank A/c. HDFC BANK --> Dear Customer, Greetings from HDFC Bank! Rs. INR 120.80 is deducted from your " +
+                "account ending XX1234 and added to AQB SER CHGS INC GST Jun26 account on 04-OCT-2026. The available balance in your account is Rs. INR 2,106.20.",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Bills & Utilities", g.category)
+    }
+
+    @Test fun fuelTollsAndFibre() {
+        assertEquals("Fuel", yesCategory("SREEVALSAM FUELS").category)
+        assertEquals("Fuel", yesCategory("PULLUR PETRO CITY").category)
+        assertEquals("Transport", yesCategory("NATIONAL HIGHWAYS").category)
+        assertEquals("Bills & Utilities", yesCategory("AIR FIBER PAYMENT").category)
+    }
+
+    @Test fun cardUpiToAPersonIsALocalShop() {
+        val small = yesCategory("SOFIYA S")
+        assertEquals(Categorizer.LOCAL_SHOP, small.category)
+        assertTrue(small.confident)
+        val big = category(yesCardSpend("NIMISHA E S").replace("INR 120.00", "INR 2,500.00"), "alerts@yes.bank.in")
+        assertEquals(Categorizer.LOCAL_SHOP, big.category)
+        assertFalse(big.confident)
+    }
 }

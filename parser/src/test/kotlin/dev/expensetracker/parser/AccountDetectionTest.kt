@@ -359,6 +359,8 @@ class AccountDetectionTest {
         val text = "INR 500.00 spent on YES BANK Card X1662 @UPI_RAMESH KUMAR 27-07-2026 05:23:50 pm. Avl Lmt INR 50,000.00"
         val c = Categorizer.categorize(parse(text, "VM-YESBNK-S"), text)
         assertTrue(c.category != Categorizer.TRANSFERS && c.category != Categorizer.SELF_TRANSFER)
-        assertTrue(!c.confident)
+        // The user said (2026-12-08) these are small shops' QR codes: a Local Shop expense, no review for small amounts.
+        assertEquals(Categorizer.LOCAL_SHOP, c.category)
+        assertTrue(c.confident)
     }
 }
