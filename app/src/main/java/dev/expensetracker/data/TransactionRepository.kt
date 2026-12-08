@@ -55,8 +55,11 @@ class TransactionRepository(private val db: AppDatabase) {
         // An email that matched an SMS transaction, saved before the email's text was kept.
         txns.getMatch(sourceKey)?.let { return it.source == Sources.EMAIL && it.text.isBlank() }
         val t = txns.getBySourceKey(sourceKey) ?: return false
-        return t.source == Sources.EMAIL && t.rawText.length < SHORT_EMAIL_TEXT
+        return t.source == Sources.EMAIL && contentLength(t.rawText) < SHORT_EMAIL_TEXT
     }
+
+    /** Text length without runs of blank space (Axis emails start with ~1,500 blank characters). */
+    private fun contentLength(text: String) = text.replace(WHITESPACE, " ").trim().length
 
     /**
      * Updates an email transaction with the full text of its email: payee, reference and, if the
@@ -69,7 +72,7 @@ class TransactionRepository(private val db: AppDatabase) {
             return@withTransaction true
         }
         val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
-        if (t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
+        if (t.source != Sources.EMAIL || contentLength(text) <= contentLength(t.rawText)) return@withTransaction false
         if (t.userSet) {
             // The user's payee and category stay; only the text shown is the email's.
             txns.update(t.copy(rawText = text))
@@ -77,7 +80,7 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
         if (parsed.amountPaise != t.amountPaise) return@withTransaction false
-        val merchant = parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
+        val merchant = if (t.merchantSet) t.merchant else parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
         val (category, confident) = categorize(parsed.copy(merchant = merchant), text)
         val recategorize = t.needsReview || t.merchant.isBlank()
         txns.update(
@@ -408,9 +411,16 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun repairEmailTransactions(): Int = db.withTransaction {
         var changed = 0
         for (t in txns.getBySource(Sources.EMAIL)) {
-            if (t.userSet || t.rawText.isBlank()) continue
+            if (t.rawText.isBlank()) continue
             // The sender isn't stored for emails; the alert text names the bank (or the app).
             val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))
+            // The payee as parsed now, unless the user renamed it or a fund order named the fund.
+            val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant else p?.merchant.orEmpty()
+            if (t.userSet) {
+                // The user's category stays; only a payee read wrongly before is fixed.
+                if (p != null && p.amountPaise == t.amountPaise && merchant != t.merchant) { txns.update(t.copy(merchant = merchant)); changed++ }
+                continue
+            }
             if (p == null) { txns.delete(t.id); changed++; continue }
             val current = t.accountId?.let { accounts.get(it) }
             // Move it only when the email clearly names another account (e.g. a card's last digits
@@ -423,7 +433,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 accountId = account?.id,
                 isIncome = p.type == TxnType.CREDIT,
                 mode = p.mode.name,
-                merchant = p.merchant.orEmpty(),
+                merchant = merchant,
             )
             val (category, confident) = categorize(p, t.rawText)
             // Pairings found by matching both sides (self transfers, card bills) are kept, except a
@@ -442,6 +452,9 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         changed
     }
+
+    /** Renames a transaction's payee; later updates and re-scans keep the name. */
+    suspend fun renameMerchant(t: Txn, name: String) = txns.update(t.copy(merchant = name.trim(), merchantSet = true))
 
     suspend fun getOrCreateAccount(bank: String, last4: String, kind: String, name: String?): Account {
         accounts.findAlias(bank, last4, kind)?.let { alias -> accounts.get(alias.accountId)?.let { return it } }
@@ -683,6 +696,7 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
         private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
+        private val WHITESPACE = Regex("""\s+""")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
         private val ISO_DATE_TIME = Regex("""\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\b""")
         private val DATE_AT_TIME = Regex("""\b(\d{2})-(\d{2})-(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([ap]m)\b""", RegexOption.IGNORE_CASE)

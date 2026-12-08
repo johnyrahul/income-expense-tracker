@@ -92,4 +92,16 @@ class SourceMatchTest {
         assertTrue(repo.ingestMessage(later, "cards@federalbank.co.in", t0 + 600_000, Sources.EMAIL, "email:<c@fed>"))
         assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
     }
+
+    @Test fun emailStoredAsBlankPaddingIsReadAgain() = runBlocking {
+        val subjectOnly = "INR 74765.31 was debited from your A/c no. XX1234.. " + " \r\n".repeat(500)
+        assertTrue(repo.ingestMessage(subjectOnly, "alerts@axis.bank.in", t0, Sources.EMAIL, "email:<axis@1>"))
+        assertTrue(repo.emailBodyMissing("email:<axis@1>"))
+        val full = "INR 74765.31 was debited from your A/c no. XX1234. Amount Debited: INR 74765.31 Account Number: XX1234 " +
+            "Date & Time: 04-12-26, 08:25:02 IST Transaction Info: UPI/P2M/670400000001/CRED Club If this transaction was not initiated by you: call us."
+        assertTrue(repo.refreshEmailText("email:<axis@1>", full, "alerts@axis.bank.in"))
+        val t = db.txnDao().getBySourceKey("email:<axis@1>")!!
+        assertEquals("CRED Club", t.merchant)
+        assertEquals(dev.expensetracker.parser.Categorizer.CARD_BILL, t.category)
+    }
 }

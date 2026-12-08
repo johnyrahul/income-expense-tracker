@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class, CardStatement::class], version = 10, exportSchema = true)
+@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class, CardStatement::class], version = 11, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun txnDao(): TxnDao
@@ -20,7 +20,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "expense-tracker.db")
                 // v1 was the skeleton placeholder table; nothing real to keep.
                 .fallbackToDestructiveMigrationFrom(1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .build()
 
         /** v3 adds account aliases (for merged accounts) and savings accounts. Keeps all existing data. */
@@ -87,8 +87,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `source_matches` ADD COLUMN `text` TEXT NOT NULL DEFAULT ''")
             }
         }
-        /** v10 adds credit card statements (bills), read from statement emails. */
         val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `merchantSet` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        /** v11 adds credit card statements (bills), read from statement emails. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `card_statements` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +

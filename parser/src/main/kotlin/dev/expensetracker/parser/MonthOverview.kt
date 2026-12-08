@@ -24,7 +24,7 @@ enum class Bucket {
     /** Refunds and cashback: shown under Spent, and they reduce it. */
     REFUND,
     INVESTED,
-    /** Self transfers: the user's own money moving. */
+    /** Self transfers and lending, and money received that isn't salary or a dividend. */
     MOVED,
     /** Credit card bill payments, shown on their own: the card spends were already counted. */
     CARD_BILL,
@@ -47,6 +47,9 @@ object MonthOverview {
     const val INVESTMENTS = "Investments"
     const val REFUND = "Refund"
     const val SALARY = "Salary"
+    const val DIVIDEND = "Dividend"
+    /** Only these credits are income; other money in (transfers, interest, sales…) isn't counted. */
+    val INCOME = setOf(SALARY, DIVIDEND)
 
     /** Credits into a savings account that are the user's own money going in, not earnings. */
     private val SAVINGS_DEPOSIT_CATEGORIES = setOf(
@@ -77,7 +80,8 @@ object MonthOverview {
             !e.isIncome && e.category == INVESTMENTS -> Bucket.INVESTED
             !e.isIncome -> Bucket.SPENT
             e.category == REFUND -> Bucket.REFUND
-            else -> Bucket.INCOME
+            e.category in INCOME -> Bucket.INCOME
+            else -> Bucket.MOVED
         }
     }
 

@@ -113,4 +113,25 @@ class KeepsUserChangesTest {
         assertEquals(12_000_00L, after.total)
         assertEquals(11_000_00L, after.totalDuePaise)
     }
+
+    @Test fun renamedPayeeSurvivesRepair() = runBlocking {
+        importAll()
+        val txns = db.txnDao()
+        val person = txns.getBySource(Sources.EMAIL).single { it.sourceKey == "email:<hdfc-a>" }
+        repo.renameMerchant(person, "Ramesh (plumber)")
+        repo.repairEmailTransactions()
+        assertEquals("Ramesh (plumber)", txns.getBySourceKey("email:<hdfc-a>")!!.merchant)
+    }
+
+    @Test fun repairFixesAWronglyReadPayeeButKeepsTheUsersCategory() = runBlocking {
+        importAll()
+        val txns = db.txnDao()
+        val food = txns.getBySource(Sources.EMAIL).single { it.sourceKey == "email:<hdfc-b>" }
+        repo.setCategory(food.id, "Shopping", false)
+        txns.update(txns.getBySourceKey("email:<hdfc-b>")!!.copy(merchant = "support you in every step of the way"))
+        repo.repairEmailTransactions()
+        val after = txns.getBySourceKey("email:<hdfc-b>")!!
+        assertEquals("SWIGGY", after.merchant)
+        assertEquals("Shopping", after.category)
+    }
 }

@@ -519,4 +519,13 @@ class EmailAlertsTest {
         assertEquals(129852L, txn.amountPaise)
         assertEquals("Other", Categorizer.categorize(txn, text).category)
     }
+
+    @Test fun hdfcUpiEmailNamesThePayeeInBrackets() {
+        val text = "You have done a UPI txn. Check details!. HDFC BANK --> Dear Customer, Greetings from HDFC Bank! Rs.2600.00 is debited from your account ending 1234 " +
+            "towards VPA *********9876@sib (ACME TRADERS) on 08-12-26. UPI transaction reference no.: 634200000001. If you did not authorize this transaction, please report it immediately. " +
+            "We're here to support you in every step of the way. Warm regards, HDFC Bank"
+        val txn = TransactionParser.parse(text, "alerts@hdfcbank.bank.in")!!
+        assertEquals("ACME TRADERS", txn.merchant)
+        assertEquals(260000L, txn.amountPaise)
+    }
 }

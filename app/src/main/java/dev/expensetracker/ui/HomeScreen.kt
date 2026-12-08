@@ -467,9 +467,9 @@ private fun TransactionsTab(vm: MainViewModel, onOpen: (Long) -> Unit, onReview:
 /** What a filter counts, so the totals match the Overview cards. */
 private fun filterNote(v: TxnListView): String? = when (v.filter) {
     TxnFilter.SPENT -> if (v.category == null && v.query.isBlank()) "After refunds and cashback. Investments are under Invested." else null
-    TxnFilter.INCOME -> "Refunds and cashback reduce Spent instead."
+    TxnFilter.INCOME -> "Salary and dividends only. Other money received is under Transfers; refunds and cashback reduce Spent."
     TxnFilter.INVESTED -> "Investments, plus money put into accounts you marked as savings."
-    TxnFilter.TRANSFERS -> "Between your own accounts, money lent or paid back, and credit card bills. Not counted as income or spending."
+    TxnFilter.TRANSFERS -> "Between your own accounts, money lent or paid back, credit card bills, and money received that isn't salary or a dividend. Not counted as income or spending."
     TxnFilter.REVIEW -> "From every month. Tap one to set its category."
     TxnFilter.ALL -> null
 }
