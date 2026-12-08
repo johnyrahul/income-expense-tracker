@@ -300,4 +300,49 @@ class EmailAlertsTest {
         assertEquals("Salary", small.category)
         assertFalse(small.confident)
     }
+
+    // --- Batch 2 (2026-12-08) ------------------------------------------------------------------
+
+    @Test fun shopCreditIsARefund() {
+        val g = category(
+            "New Deposit Alert: Check your A/c balance now!. HDFC BANK --> Dear Customer, You have received a credit in your HDFC Bank account. " +
+                "Details of the transaction: Amount received: INR 50,503.60 Account: XX1234 Date: 21-AUG-2026 Reference Details: FLIPKART PAYMENTS GURGAON IN Available Balance: INR 72,639.28",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Refund", g.category)
+    }
+
+    @Test fun insuranceClaimIsARefund() {
+        val g = category(
+            "New Deposit Alert: Check your A/c balance now!. HDFC BANK --> Dear Customer, You have received a credit in your HDFC Bank account. " +
+                "Details of the transaction: Amount received: INR 5,900.00 Account: XX1234 Date: 16-OCT-2026 Reference Details: NEFT Cr-ICIC0099999-ICICI LOMBARD GENERAL INSURANCE CO LTD-A CUSTOMER",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Refund", g.category)
+    }
+
+    @Test fun bankServiceChargesAreBills() {
+        val g = category(
+            "View: Account update for your HDFC Bank A/c. HDFC BANK --> Dear Customer, Greetings from HDFC Bank! Rs. INR 120.80 is deducted from your " +
+                "account ending XX1234 and added to AQB SER CHGS INC GST Jun26 account on 04-OCT-2026. The available balance in your account is Rs. INR 2,106.20.",
+            "alerts@hdfcbank.bank.in",
+        )
+        assertEquals("Bills & Utilities", g.category)
+    }
+
+    @Test fun fuelTollsAndFibre() {
+        assertEquals("Fuel", yesCategory("SREEVALSAM FUELS").category)
+        assertEquals("Fuel", yesCategory("PULLUR PETRO CITY").category)
+        assertEquals("Transport", yesCategory("NATIONAL HIGHWAYS").category)
+        assertEquals("Bills & Utilities", yesCategory("AIR FIBER PAYMENT").category)
+    }
+
+    @Test fun cardUpiToAPersonIsALocalShop() {
+        val small = yesCategory("SOFIYA S")
+        assertEquals(Categorizer.LOCAL_SHOP, small.category)
+        assertTrue(small.confident)
+        val big = category(yesCardSpend("NIMISHA E S").replace("INR 120.00", "INR 2,500.00"), "alerts@yes.bank.in")
+        assertEquals(Categorizer.LOCAL_SHOP, big.category)
+        assertFalse(big.confident)
+    }
 }
