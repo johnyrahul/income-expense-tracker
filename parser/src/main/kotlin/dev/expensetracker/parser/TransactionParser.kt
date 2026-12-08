@@ -43,7 +43,7 @@ object TransactionParser {
 
     // Verb forms only, so "credit card" / "debit card" don't count as a direction.
     private val DEBIT_WORDS = Regex(
-        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of|made a transaction|your payment on .{0,40}? using your)\b""",
+        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of|made a transaction|your payment on .{0,40}? using your|used for a transaction of)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_WORDS = Regex(
@@ -160,7 +160,7 @@ object TransactionParser {
      * or an OTP message.
      */
     private val FOOTER = Regex(
-        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|\bp\.\s?s\.\s).*""",
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\bp\.\s?s\.\s).*""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 
@@ -182,31 +182,44 @@ object TransactionParser {
     const val AMAZON_PAY = "Amazon Pay"
     private val AMAZON_PAY_SENDER = Regex("""@amazonpay\.in$""", RegexOption.IGNORE_CASE)
     private val BILL_PAID = Regex("""\bbill payment of .{1,40}? is successful\b""", RegexOption.IGNORE_CASE)
+    /** "Your payment of ₹ 385.22 to Zomato Limited was successful" / "Your payment to Zomato Limited is Approved. Amount: ₹385.22". */
+    private val PAYMENT_TO = Regex(
+        """\byour payment of\s*(?:rs\.?|inr|₹)\s*$NUM\s+to\s+(.{2,60}?)\s+(?:was|is)\s+(?:successful|approved)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val PAID_AMOUNT = Regex("""\bpaid amount\s*(?:rs\.?|inr|₹)\s*$NUM""", RegexOption.IGNORE_CASE)
     private val PAID_TO = Regex("""\bpaid to\s+(.{2,60}?)\s+payment details\b""", RegexOption.IGNORE_CASE)
     private val BBPS_REF = Regex("""\bbharat connect reference number\s*([A-Za-z0-9]{6,})""", RegexOption.IGNORE_CASE)
 
     /**
-     * Amazon Pay's "Your bill payment of Electricity is successful" receipt (its HTML copy; the
-     * plain-text copy can wrongly say the payment failed). Reminders and failures aren't payments.
+     * Amazon Pay's receipts: "Your bill payment of Electricity is successful" (its HTML copy; the
+     * plain-text copy can wrongly say the payment failed) and "Your payment of ₹ 385.22 to Zomato
+     * Limited was successful". Reminders and failures aren't payments.
      */
     private fun parseAmazonPayBill(rawText: String): ParsedTransaction? {
         val text = rawText.replace(Regex("""\s+"""), " ")
+        PAYMENT_TO.find(text)?.let { m ->
+            val amount = toPaise(m.groupValues[1])?.takeIf { it > 0 } ?: return null
+            return amazonPayReceipt(amount, m.groupValues[2].trim(), null)
+        }
         if (!BILL_PAID.containsMatchIn(text)) return null
         val amount = PAID_AMOUNT.find(text)?.groupValues?.get(1)?.let(::toPaise)?.takeIf { it > 0 } ?: return null
-        return ParsedTransaction(
+        return amazonPayReceipt(amount, PAID_TO.find(text)?.groupValues?.get(1)?.trim(), BBPS_REF.find(text)?.groupValues?.get(1))
+    }
+
+    private fun amazonPayReceipt(amount: Long, payee: String?, reference: String?) =
+        ParsedTransaction(
             amountPaise = amount,
             type = TxnType.DEBIT,
-            merchant = PAID_TO.find(text)?.groupValues?.get(1)?.trim(),
+            merchant = payee,
             accountLast4 = null,
             accountKind = AccountKind.WALLET,
             bank = AMAZON_PAY,
             mode = PaymentMode.OTHER,
             balancePaise = null,
-            reference = BBPS_REF.find(text)?.groupValues?.get(1),
+            reference = reference,
             isAppReceipt = true,
         )
-    }
 
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null

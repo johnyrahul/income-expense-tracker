@@ -465,4 +465,31 @@ class EmailAlertsTest {
         assertEquals("1234", t.accountLast4)
         assertEquals(CategoryGuess(Categorizer.TRANSFERS, false), Categorizer.categorize(t, text))
     }
+
+    @Test fun amazonPayMerchantPaymentIsAWalletSpend() {
+        val text = "Your payment of ₹ 385.22 to Zomato Limited was successful. Hi Customer, Your payment to Zomato Limited is Approved. " +
+            "Amount: ₹385.22 Payment date: Saturday, 05 December, 2026 21:44:42 PM IST"
+        val t = parse(text, "no-reply@amazonpay.in")
+        assertEquals(385_22L, t.amountPaise)
+        assertEquals("Zomato Limited", t.merchant)
+        assertTrue(t.isAppReceipt)
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals("Food & Dining", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun iciciCardUsedForATransactionIsASpend() {
+        val text = "Transaction alert for your ICICI Bank Credit Card. Dear Customer, Your ICICI Bank Credit Card XX1234 has been used for a " +
+            "transaction of INR 304.00 on Dec 05, 2026 at 04:28:25. Info: AMAZON PAY IN E COMMERCE. The Available Credit Limit on your card " +
+            "is INR 5,58,587.51 and Total Credit Limit is INR 6,00,000.00. The above limits are a total of the limits of all the Credit Cards " +
+            "issued to the primary card holder. In case you have not done this transaction, call 18002662. This is an auto-generated e-mail. " +
+            "Discover a new way of paying your Credit Card bills from your bank account. 24x7 ATM Services"
+        val t = parse(text, "credit_cards@icici.bank.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(304_00L, t.amountPaise)
+        assertEquals("AMAZON PAY IN E COMMERCE", t.merchant)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals(PaymentMode.CARD, t.mode)
+        assertFalse(t.isCardBillPayment)
+    }
 }
