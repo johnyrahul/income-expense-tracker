@@ -24,8 +24,10 @@ enum class Bucket {
     /** Refunds and cashback: shown under Spent, and they reduce it. */
     REFUND,
     INVESTED,
-    /** Self transfers and card bills: the user's own money moving. */
+    /** Self transfers: the user's own money moving. */
     MOVED,
+    /** Credit card bill payments, shown on their own: the card spends were already counted. */
+    CARD_BILL,
 }
 
 data class OverviewTotals(
@@ -34,6 +36,9 @@ data class OverviewTotals(
     val spentPaise: Long = 0,
     val investedPaise: Long = 0,
     val movedCount: Int = 0,
+    /** Card bills paid: the payments out of bank accounts, or the cards' "payment received" when larger. */
+    val cardBillPaise: Long = 0,
+    val cardBillCount: Int = 0,
 ) {
     val leftOverPaise: Long get() = incomePaise - spentPaise - investedPaise
 }
@@ -66,6 +71,7 @@ object MonthOverview {
             }
             return if (paidAsInvestment) Bucket.MOVED else Bucket.INVESTED
         }
+        if (e.category == Categorizer.CARD_BILL) return Bucket.CARD_BILL
         if (e.category in Categorizer.NON_SPEND_CATEGORIES) return Bucket.MOVED
         return when {
             !e.isIncome && e.category == INVESTMENTS -> Bucket.INVESTED
@@ -77,11 +83,17 @@ object MonthOverview {
 
     fun totals(entries: List<OverviewEntry>, buckets: Map<Long, Bucket> = buckets(entries)): OverviewTotals {
         fun sum(b: Bucket) = entries.filter { buckets[it.id] == b }.sumOf { it.amountPaise }
+        // A bill is usually seen twice: paid from the bank, and received by the card. Either side
+        // can be missing (an alert went to another mailbox), so the larger side is the total.
+        val cardBills = entries.filter { buckets[it.id] == Bucket.CARD_BILL }
         return OverviewTotals(
             incomePaise = sum(Bucket.INCOME),
             spentPaise = (sum(Bucket.SPENT) - sum(Bucket.REFUND)).coerceAtLeast(0),
             investedPaise = sum(Bucket.INVESTED),
             movedCount = entries.count { buckets[it.id] == Bucket.MOVED },
+            cardBillPaise = cardBills.filter { !it.isIncome }.sumOf { it.amountPaise }
+                .coerceAtLeast(cardBills.filter { it.isIncome }.sumOf { it.amountPaise }),
+            cardBillCount = maxOf(cardBills.count { !it.isIncome }, cardBills.count { it.isIncome }),
         )
     }
 

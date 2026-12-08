@@ -142,8 +142,20 @@ fun SummaryScreen(
                 )
             }
             item { Totals(overview, onOverviewList) }
+            if (overview.totals.cardBillCount > 0) {
+                item {
+                    OverviewLine(
+                        "Card bills paid: ${formatPaise(overview.totals.cardBillPaise)} (${overview.totals.cardBillCount}) ${period(overview.month)}",
+                        "cardBillsLine",
+                    ) { onOverviewList(OverviewList.CARD_BILLS) }
+                }
+            }
             if (overview.totals.movedCount > 0) {
-                item { MovedLine(overview.totals.movedCount, overview.month) { onOverviewList(OverviewList.MOVED) } }
+                item {
+                    OverviewLine("Self transfers & lending: ${overview.totals.movedCount} ${period(overview.month)}", "movedLine") {
+                        onOverviewList(OverviewList.MOVED)
+                    }
+                }
             }
             if (budget.lines.isNotEmpty()) {
                 item { BudgetBanner(budget, onBudget) }
@@ -310,16 +322,19 @@ private fun TotalCard(
     }
 }
 
+private fun period(month: YearMonth) =
+    if (month == YearMonth.now()) "this month" else "in " + month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+
+/** A tappable line under the totals that opens one overview list. */
 @Composable
-private fun MovedLine(count: Int, month: YearMonth, onClick: () -> Unit) {
-    val period = if (month == YearMonth.now()) "this month" else "in " + month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+private fun OverviewLine(text: String, tag: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("movedLine"),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Transfers & card bills: $count $period",
+            text,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
