@@ -121,7 +121,7 @@ fun CardBillsScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (Long) -> Uni
 @Composable
 private fun BillRow(bill: CardBill, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp).testTag("billRow"),
+        Modifier.fillMaxWidth().testTag("billRow").clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
