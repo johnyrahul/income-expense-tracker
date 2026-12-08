@@ -6,6 +6,7 @@ import dev.expensetracker.data.AppDatabase
 import dev.expensetracker.data.Settings
 import dev.expensetracker.data.TransactionRepository
 import dev.expensetracker.reminder.CashReminder
+import dev.expensetracker.reminder.BillReminder
 import dev.expensetracker.sync.GmailImporter
 import dev.expensetracker.sync.SyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,8 @@ class ExpenseTrackerApp : Application() {
         CashReminder.createChannel(this)
         CashReminder.schedule(this)
         SyncWorker.schedule(this)
+        BillReminder.createChannel(this)
+        BillReminder.schedule(this)
         // After parser fixes, re-read the Gmail alerts already imported once.
         appScope.launch {
             // Gmail is the only source: SMS transactions become their email's, or go (once).

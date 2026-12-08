@@ -155,3 +155,29 @@ data class Budget(
  */
 @Entity(tableName = "read_emails")
 data class ReadEmail(@PrimaryKey val sourceKey: String, val readAt: Long)
+
+/**
+ * A credit card statement read from email: what is owed and by when. Never a transaction.
+ * Dates are epoch days. [userPaid] and [userTotalPaise] are the user's own and are never undone.
+ */
+@Entity(tableName = "card_statements", indices = [androidx.room.Index(value = ["sourceKey"], unique = true)])
+data class CardStatement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceKey: String,
+    /** The card's account, when it could be told. */
+    val accountId: Long?,
+    val bank: String,
+    val last4: String,
+    val statementDate: Long,
+    val dueDate: Long?,
+    /** Total due from the email; null when the email doesn't say. */
+    val totalDuePaise: Long?,
+    val rawText: String,
+    @ColumnInfo(defaultValue = "0") val userPaid: Boolean = false,
+    /** The amount the user entered for a statement whose email had none. */
+    val userTotalPaise: Long? = null,
+    @ColumnInfo(defaultValue = "0") val notifiedBefore: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val notifiedDue: Boolean = false,
+) {
+    val total: Long? get() = userTotalPaise ?: totalDuePaise
+}

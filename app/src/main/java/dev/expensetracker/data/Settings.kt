@@ -84,6 +84,11 @@ class Settings(context: Context) {
             set(v) = prefs.edit { putLong(key("last_email_scan"), v) }
 
         /** True when Gmail rejected the saved app password (revoked or changed): the user must enter a new one. */
+        /** Which one-time pass over past card statement emails this account has had. */
+        var statementScanVersion: Int
+            get() = prefs.getInt(key("statement_scan_version"), 0)
+            set(v) = prefs.edit { putInt(key("statement_scan_version"), v) }
+
         var needsSignIn: Boolean
             get() = prefs.getBoolean(key("gmail_needs_sign_in"), false)
             set(v) = prefs.edit { putBoolean(key("gmail_needs_sign_in"), v) }
@@ -172,6 +177,11 @@ class Settings(context: Context) {
     var themeMode: Int
         get() = prefs.getInt("theme_mode", 0)
         set(v) = prefs.edit { putInt("theme_mode", v) }
+
+    /** Reminders for unpaid credit card bills (3 days before and on the due day). */
+    var billRemindersEnabled: Boolean
+        get() = prefs.getBoolean("bill_reminders_enabled", true)
+        set(v) = prefs.edit { putBoolean("bill_reminders_enabled", v) }
 
     var reminderEnabled: Boolean
         get() = prefs.getBoolean("reminder_enabled", true)

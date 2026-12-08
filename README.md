@@ -24,6 +24,12 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   from last month), Categories (spending per category with each budget's status) and Transactions
   (search, filter chips and every transaction by day). Tap a transaction to see full details and
   the original email. Budgets and accounts are in Settings.
+- **Credit card bills**: statement emails become bills (never transactions): total due and due date
+  per card. A bill shows Paid / Partly paid / Unpaid / Overdue from the payments after its statement:
+  the card's payment-received email, or a CRED or bank payment of the same amount. Tap one to see
+  the payment, or mark it paid yourself. When the email has no amount (it's only in the PDF), you
+  can enter it. Reminders 3 days before and on the due day (Settings). The Overview shows
+  "Card bills: N paid · M due".
 - **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
 - **Manual entries + daily cash reminder**: a notification every evening (default 9 PM, configurable)
   asks about cash spends and opens the add screen. Entries you added can be edited later (pencil

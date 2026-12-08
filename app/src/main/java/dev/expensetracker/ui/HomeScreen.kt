@@ -89,6 +89,7 @@ fun HomeScreen(
     onReview: () -> Unit,
     onSettings: () -> Unit,
     onAccounts: () -> Unit,
+    onCardBills: () -> Unit = {},
 ) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
@@ -183,7 +184,7 @@ fun HomeScreen(
             }
             MonthHeader(month, vm::previousMonth, vm::nextMonth)
             when (tab) {
-                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onAccounts)
+                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onAccounts, onCardBills)
                 HomeTab.CATEGORIES -> CategoriesTab(vm)
                 HomeTab.TRANSACTIONS -> TransactionsTab(vm, onOpen, onReview)
             }
@@ -192,7 +193,8 @@ fun HomeScreen(
 }
 
 @Composable
-private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: () -> Unit) {
+private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: () -> Unit, onCardBills: () -> Unit) {
+    val monthBills by vm.monthBills.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
@@ -225,6 +227,9 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
                     vm.openTransactions(TxnFilter.TRANSFERS)
                 }
             }
+        }
+        billsLine(monthBills)?.let { line ->
+            item { OverviewLine(line, "cardBillsLine", onCardBills) }
         }
         if (gmail.anyNeedsSignIn) {
             item { SignInBanner(onSettings) }

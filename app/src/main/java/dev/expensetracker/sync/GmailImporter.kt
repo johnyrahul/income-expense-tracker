@@ -188,10 +188,14 @@ class GmailImporter(
             // Emails already stored without their body, read again to fill it in.
             val refresh = HashSet<String>()
             val refreshBodies = settings.emailBodyRefreshPending
+            // Emails read before statements were recorded: read once more, for statements only.
+            val statementOnly = HashSet<String>()
+            val scanStatements = account.statementScanVersion < STATEMENT_SCAN_VERSION
             withRetries("search") { withMailbox(address, password) { folder ->
                 show(stage("Looking for bank alert emails…"))
                 pending.clear()
                 refresh.clear()
+                statementOnly.clear()
                 scanned = 0
                 val found = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
                 folder.fetch(found, FetchProfile().apply {
@@ -209,6 +213,23 @@ class GmailImporter(
                         pending += uids.getUID(msg) to key
                         refresh += key
                     }
+                }
+                if (scanStatements) {
+                    // Past statement emails were read but skipped (they aren't transactions).
+                    val statementSince = Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
+                    val candidates = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, statementSince), statementTerm()))
+                    folder.fetch(candidates, FetchProfile().apply {
+                        add(UIDFolder.FetchProfileItem.UID)
+                        add("Message-ID")
+                    })
+                    val queued = pending.map { it.second }.toHashSet()
+                    for (msg in candidates) {
+                        val key = "email:" + messageKey(msg, folder)
+                        if (key in queued || repo.statementKnown(key) || repo.isTransaction(key)) continue
+                        pending += uids.getUID(msg) to key
+                        statementOnly += key
+                    }
+                    Log.i(TAG, "statement pass: ${statementOnly.size} past emails to check")
                 }
             } }
             account.needsSignIn = false
@@ -234,7 +255,7 @@ class GmailImporter(
                             for ((i, msg) in msgs.withIndex()) {
                                 show(stage("Reading emails"), next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
-                                if (ingest(msg, key, refresh = key in refresh)) added++
+                                if (ingest(msg, key, refresh = key in refresh, statementOnly = key in statementOnly)) added++
                             }
                             next += batch.size
                         }
@@ -250,6 +271,7 @@ class GmailImporter(
             }
             // Only a complete pass moves the window on, so nothing is skipped for good.
             account.lastScan = startedAt
+            if (scanStatements) account.statementScanVersion = STATEMENT_SCAN_VERSION
             if (refreshBodies) Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
             account.status = "OK, checked $scanned emails"
             Result(added, scanned, null)
@@ -318,6 +340,11 @@ class GmailImporter(
         (SUBJECT_WORDS.map { SubjectTerm(it) } + SENDER_PARTS.map { FromStringTerm(it) }).toTypedArray<SearchTerm>(),
     )
 
+    /** Card statement emails, for the one-time pass over past ones. */
+    private fun statementTerm(): SearchTerm = OrTerm(
+        arrayOf<SearchTerm>(SubjectTerm("statement"), SubjectTerm("bill"), SubjectTerm("due")),
+    )
+
     /**
      * Gmail's "All Mail" folder, so alerts that filters skip the inbox for are found too. Its
      * name depends on the account's language, so it is found by its \All flag.
@@ -333,7 +360,7 @@ class GmailImporter(
         msg.getHeader("Message-ID")?.firstOrNull()?.trim()
             ?: "uid:${(folder as? UIDFolder)?.getUID(msg)}:${msg.receivedDate?.time}"
 
-    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false): Boolean {
+    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false, statementOnly: Boolean = false): Boolean {
         val from = (msg.from?.firstOrNull() as? InternetAddress)?.address
         val body = try {
             extractText(msg)
@@ -357,6 +384,11 @@ class GmailImporter(
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
             Log.i(TAG, "re-read email ${if (updated) "updated" else "unchanged"} (body ${body.length} chars)")
+            return false
+        }
+        // A card statement is recorded as a bill, never as a transaction.
+        if (repo.ingestStatement(text, from, time, key) || statementOnly) {
+            repo.markEmailRead(key)
             return false
         }
         val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key)
@@ -390,6 +422,8 @@ class GmailImporter(
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
         private const val EMAIL_RESCAN_VERSION = 4
+        /** Bump to make every account look through its past emails for card statements again. */
+        private const val STATEMENT_SCAN_VERSION = 1
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L

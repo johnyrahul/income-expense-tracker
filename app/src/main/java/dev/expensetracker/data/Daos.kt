@@ -198,3 +198,36 @@ interface BudgetDao {
     @Query("DELETE FROM budgets WHERE month = :month AND category = :category")
     suspend fun delete(month: String, category: String)
 }
+
+@Dao
+interface StatementDao {
+    @Query("SELECT * FROM card_statements ORDER BY statementDate DESC")
+    fun observeAll(): Flow<List<CardStatement>>
+
+    @Query("SELECT * FROM card_statements ORDER BY statementDate DESC")
+    suspend fun getAll(): List<CardStatement>
+
+    @Query("SELECT * FROM card_statements WHERE id = :id")
+    suspend fun get(id: Long): CardStatement?
+
+    @Query("SELECT * FROM card_statements WHERE sourceKey = :key")
+    suspend fun getByKey(key: String): CardStatement?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(statement: CardStatement): Long
+
+    @Update
+    suspend fun update(statement: CardStatement)
+
+    @Query("UPDATE card_statements SET accountId = :to WHERE accountId = :from")
+    suspend fun moveAccount(from: Long, to: Long)
+
+    /** Card bill payments: debits paying a card, and the cards' payment-received credits. */
+    @Transaction
+    @Query("SELECT * FROM transactions WHERE category = :cardBill AND timestamp >= :since ORDER BY timestamp")
+    fun observeCardPayments(cardBill: String, since: Long): Flow<List<TxnWithAccount>>
+
+    @Transaction
+    @Query("SELECT * FROM transactions WHERE category = :cardBill AND timestamp >= :since ORDER BY timestamp")
+    suspend fun getCardPayments(cardBill: String, since: Long): List<TxnWithAccount>
+}

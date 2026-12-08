@@ -31,6 +31,8 @@ import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
 import dev.expensetracker.ui.BudgetScreen
 import dev.expensetracker.ui.HomeScreen
+import dev.expensetracker.ui.CardBillsScreen
+import dev.expensetracker.reminder.BillReminder
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -38,6 +40,8 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     /** Set when opened from the cash reminder notification. */
     private val openAddCash = MutableStateFlow(false)
+    /** Set when opened from a card bill reminder. */
+    private val openBills = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +56,13 @@ class MainActivity : ComponentActivity() {
                     if (addCash) {
                         nav.navigate("add") { launchSingleTop = true }
                         openAddCash.value = false
+                    }
+                }
+                val bills by openBills.collectAsStateWithLifecycle()
+                LaunchedEffect(bills) {
+                    if (bills) {
+                        nav.navigate("cardBills") { launchSingleTop = true }
+                        openBills.value = false
                     }
                 }
                 AppNav(nav, vm)
@@ -74,6 +85,10 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(CashReminder.EXTRA_ADD_CASH, false) == true) {
             intent.removeExtra(CashReminder.EXTRA_ADD_CASH)
             openAddCash.value = true
+        }
+        if (intent?.getBooleanExtra(BillReminder.EXTRA_OPEN_BILLS, false) == true) {
+            intent.removeExtra(BillReminder.EXTRA_OPEN_BILLS)
+            openBills.value = true
         }
     }
 }
@@ -105,7 +120,11 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onReview = { nav.navigate("review") },
                 onSettings = { nav.navigate("settings") },
                 onAccounts = { nav.navigate("accounts") },
+                onCardBills = { nav.navigate("cardBills") },
             )
+        }
+        composable("cardBills") {
+            CardBillsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
         }
         composable("review") {
             ReviewScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
