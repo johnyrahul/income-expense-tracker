@@ -64,8 +64,22 @@ object MonthOverview {
      */
     fun buckets(entries: List<OverviewEntry>): Map<Long, Bucket> {
         val investmentDebits = entries.filter { !it.isIncome && it.category == INVESTMENTS }
-        return entries.associate { e -> e.id to bucketOf(e, investmentDebits) }
+        // The payment out that funded a savings deposit (same amount, within 3 days), when it's
+        // only marked as a transfer or unknown: the user's own money moving, not spending. Any
+        // amount, from any account; each deposit pairs with one payment.
+        val savingsDeposits = entries.filter { it.isIncome && it.intoSavings && it.category in SAVINGS_DEPOSIT_CATEGORIES }
+        val funding = HashSet<Long>()
+        for (d in savingsDeposits) {
+            entries.filter {
+                !it.isIncome && it.category in FUNDING_CATEGORIES && it.id !in funding &&
+                    it.amountPaise == d.amountPaise && kotlin.math.abs(it.timestamp - d.timestamp) <= 3 * DAY
+            }.minByOrNull { kotlin.math.abs(it.timestamp - d.timestamp) }?.let { funding += it.id }
+        }
+        return entries.associate { e -> e.id to if (e.id in funding) Bucket.MOVED else bucketOf(e, investmentDebits) }
     }
+
+    /** What the payment into a savings account may be marked as before the user says. */
+    private val FUNDING_CATEGORIES = setOf(Categorizer.TRANSFERS, Categorizer.OTHER)
 
     private fun bucketOf(e: OverviewEntry, investmentDebits: List<OverviewEntry>): Bucket {
         if (e.isIncome && e.intoSavings && e.category in SAVINGS_DEPOSIT_CATEGORIES) {
