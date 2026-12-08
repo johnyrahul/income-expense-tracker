@@ -147,6 +147,15 @@ interface TxnDao {
     @Query("SELECT * FROM source_matches WHERE sourceKey = :key")
     suspend fun getMatch(key: String): SourceMatch?
 
+    @Query("SELECT * FROM source_matches WHERE txnId = :txnId")
+    suspend fun getMatchesFor(txnId: Long): List<SourceMatch>
+
+    @Query("DELETE FROM source_matches WHERE sourceKey = :key")
+    suspend fun deleteMatch(key: String)
+
+    @Query("DELETE FROM source_matches WHERE txnId NOT IN (SELECT id FROM transactions)")
+    suspend fun deleteMatchesOfMissingTxns()
+
     @Query("UPDATE source_matches SET text = :text WHERE sourceKey = :key")
     suspend fun setMatchText(key: String, text: String)
 

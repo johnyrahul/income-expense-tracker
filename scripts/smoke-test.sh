@@ -9,19 +9,18 @@ mkdir -p smoke
 adb install -r -g "$APK"
 adb logcat -c
 
-# Sample bank alerts, fed through a debug-only receiver (the app no longer reads SMS). Three are
-# marked as old SMS imports, one as a Gmail alert, and one Gmail alert repeats an SMS payment
-# (so the SMS vs Gmail screen has something in every group).
+# Sample bank alerts, fed through a debug-only receiver the way Gmail alerts are imported. The
+# last one repeats the first from another sender (counted once).
 ingest() {
-  adb shell am broadcast -n "$PKG/.DebugIngestReceiver" --es source "$1" --es sender "$2" --es text "\"$3\"" >/dev/null
+  adb shell am broadcast -n "$PKG/.DebugIngestReceiver" --es source EMAIL --es sender "$1" --es text "\"$2\"" >/dev/null
   sleep 1
 }
 SWIGGY="Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345678 Not You? Call 18002586161"
-ingest SMS VM-HDFCBK "$SWIGGY"
-ingest SMS AD-HDFCBK "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
-ingest EMAIL alerts@sbi.co.in "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
-ingest SMS AX-HDFCBK "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
-ingest EMAIL alerts@hdfcbank.net "$SWIGGY"
+ingest alerts@hdfcbank.net "$SWIGGY"
+ingest alerts@hdfcbank.net "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON PAY INDIA on 2026-12-02:18:22:10. Avl Lmt: Rs.85,000.00"
+ingest alerts@sbi.co.in "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
+ingest alerts@hdfcbank.net "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+ingest noreply@hdfcbank.com "$SWIGGY"
 adb logcat -d -s ExpenseTracker:* | grep "debug ingest" || true
 
 # Dump the UI tree fresh; a failed dump must not leave the previous screen's file behind.
@@ -93,18 +92,7 @@ open_screen() {
 wait_for "₹85,000"
 wait_for "₹1,824"
 
-open_screen "Settings" "SMS (turned off)"; shot 2-settings; alive "settings"
-# The compare button sits below the Gmail form: scroll until it is on screen.
-read -r W H <<<"$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')"
-echo "screen ${W}x${H}"
-for _ in 1 2 3 4; do
-  screen_has 'resource-id="openCompare"' && break
-  adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 500; sleep 2
-done
-# SMS vs Gmail: 1 in both (Swiggy), 2 only in SMS, 1 only in Gmail.
-open_screen "openCompare" "compareList"; wait_for "Gmail found 1 of the 3 SMS transactions, plus 1 that SMS missed."
-shot 2b-compare; alive "compare"
-adb shell input keyevent KEYCODE_BACK; sleep 2
+open_screen "Settings" "Gmail"; shot 2-settings; alive "settings"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "cardSpent"
 open_screen "Budget" "addBudget"; shot 3b-budget; alive "budget"

@@ -29,10 +29,10 @@ class Settings(context: Context) {
         prefs.edit { putString(if (isIncome) "custom_income_categories" else "custom_expense_categories", (list + name).joinToString("\n")) }
     }
 
-    /** When this phone stopped reading SMS (Gmail only from then on); 0 = not yet recorded. */
-    var smsStoppedAt: Long
-        get() = prefs.getLong("sms_stopped_at", 0)
-        set(v) = prefs.edit { putLong("sms_stopped_at", v) }
+    /** Whether the transactions imported from SMS were removed (Gmail is the only source). */
+    var smsDataRemoved: Boolean
+        get() = prefs.getBoolean("sms_data_removed", false)
+        set(v) = prefs.edit { putBoolean("sms_data_removed", v) }
 
     /** When any Gmail account was last checked (successfully or not), for "check when stale". */
     var lastEmailCheckAt: Long

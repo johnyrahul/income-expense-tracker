@@ -32,7 +32,6 @@ import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
 import dev.expensetracker.ui.BudgetScreen
-import dev.expensetracker.ui.CompareScreen
 import dev.expensetracker.ui.SummaryScreen
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,12 +123,10 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 snackbar,
                 onBack = { nav.popBackStack() },
                 onAccounts = { nav.navigate("accounts") },
-                onCompare = { nav.navigate("compare") },
             )
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
         composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
-        composable("compare") { CompareScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") }) }
         composable("list/{kind}") { entry ->
             val kind = runCatching { OverviewList.valueOf(entry.arguments?.getString("kind").orEmpty()) }
                 .getOrDefault(OverviewList.SPENT)
