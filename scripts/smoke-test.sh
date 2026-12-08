@@ -88,14 +88,32 @@ open_screen() {
   fi
 }
 
+# Scroll down (swiping up) until an element is on screen; settings items sit below the fold.
+scroll_to() {
+  local size w h
+  size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  w=${size%x*}; h=${size#*x}
+  for _ in $(seq 1 8); do
+    screen_has "\"$1\"" && return 0
+    adb shell input swipe $((w / 2)) $((h * 3 / 4)) $((w / 2)) $((h / 3)) 300
+    sleep 1
+  done
+  screen_has "\"$1\""
+}
+
 # All four sample alerts parsed: salary income and three expenses.
 wait_for "₹85,000"
 wait_for "₹1,824"
 
 open_screen "Settings" "Gmail"; shot 2-settings; alive "settings"
 # Budgets moved into Settings.
+scroll_to "openBudgets"
 open_screen "openBudgets" "addBudget"; shot 3b-budget; alive "budget"
+# Back to the overview, then Settings again (opens scrolled to the top, where Appearance is).
 adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for "cardSpent"
+open_screen "Settings" "Gmail"
 # Appearance: switch to dark, look at the overview, then back to the phone's setting.
 open_screen "themeDark" "Gmail"; alive "dark theme"
 adb shell input keyevent KEYCODE_BACK; sleep 2
