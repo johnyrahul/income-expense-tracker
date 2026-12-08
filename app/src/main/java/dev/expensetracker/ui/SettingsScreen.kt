@@ -160,102 +160,128 @@ fun SettingsScreen(
 @Composable
 private fun GmailSection(vm: MainViewModel, busy: Boolean, context: android.content.Context) {
     val gmail by vm.gmail.collectAsStateWithLifecycle()
-    // The form shows until Gmail is connected, and again when Gmail rejects the saved password.
-    var editing by remember { mutableStateOf(false) }
-    val showForm = gmail.email.isBlank() || gmail.needsSignIn || editing
+    // The form for a new account, or for a new app password ("" = adding an account).
+    var formFor by remember { mutableStateOf<String?>(null) }
 
-    GmailStatus(gmail)
-
-    if (gmail.email.isNotBlank() && gmail.needsSignIn) {
-        Text(
-            "Gmail no longer accepts the saved app password (it may have been revoked). Create a new one and enter it below.",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-        )
+    if (gmail.accounts.isEmpty()) {
+        Hint("Reads bank and card alert emails from your Gmail with an app password. The mailbox is opened read-only and emails are parsed on this phone only. You can connect more than one Gmail account.")
     }
-    if (showForm) {
-        var address by remember(gmail.email) { mutableStateOf(gmail.email) }
-        var password by remember { mutableStateOf("") }
-        var visible by remember { mutableStateOf(false) }
-        if (gmail.email.isBlank()) {
-            Hint("Reads bank and card alert emails from your Gmail with an app password. The mailbox is opened read-only and emails are parsed on this phone only.")
+    GmailProgress(gmail)
+    gmail.accounts.forEach { account ->
+        GmailAccountCard(account)
+        if (account.needsSignIn) {
+            Text(
+                "Gmail no longer accepts the saved app password for ${account.email} (it may have been revoked). Create a new one and enter it below.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-        OutlinedTextField(
-            value = address,
-            onValueChange = { address = it },
-            label = { Text("Gmail address") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            modifier = Modifier.fillMaxWidth().testTag("gmailAddress"),
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("App password") },
-            singleLine = true,
-            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-            trailingIcon = {
-                TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("gmailPassword"),
-        )
-        Hint("Not your Gmail password: a 16-letter app password from your Google account (needs 2-Step Verification).")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = {
-                    vm.connectGmail(address, password)
-                    password = ""
-                    editing = false
-                },
-                enabled = !busy && address.isNotBlank() && password.isNotBlank(),
-            ) { Text("Connect") }
-            TextButton(onClick = {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
-            }) { Text("Create an app password") }
+        if (formFor == account.email || (account.needsSignIn && formFor == null)) {
+            GmailForm(account.email, busy, context, onDone = { formFor = null }, vm = vm, fixedAddress = true)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { formFor = account.email }) { Text("Change password") }
+                TextButton(onClick = { vm.disconnectGmail(account.email) }) { Text("Disconnect") }
+            }
         }
-        if (editing) TextButton(onClick = { editing = false }) { Text("Cancel") }
+    }
+    if (gmail.connectError.isNotBlank()) {
+        Text(gmail.connectError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    if (gmail.accounts.isEmpty() || formFor == "") {
+        GmailForm("", busy, context, onDone = { formFor = null }, vm = vm, fixedAddress = false, canCancel = gmail.accounts.isNotEmpty())
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
-            TextButton(onClick = { editing = true }) { Text("Change password") }
+            if (gmail.canSync) OutlinedButton(onClick = vm::syncGmail, enabled = !busy) { Text("Check Gmail now") }
+            TextButton(onClick = { formFor = "" }, modifier = Modifier.testTag("addGmail")) { Text("Add another Gmail account") }
         }
         Hint("Gmail is checked when you open the app (if not checked in the last 10 minutes) and every 2 hours in the background. You can also tap the sync button on the home screen.")
     }
-    if (gmail.email.isNotBlank()) {
-        TextButton(onClick = vm::disconnectGmail) { Text("Disconnect Gmail") }
+}
+
+/** Address and app password, for a new account or a new password for [address]. */
+@Composable
+private fun GmailForm(
+    address: String,
+    busy: Boolean,
+    context: android.content.Context,
+    onDone: () -> Unit,
+    vm: MainViewModel,
+    fixedAddress: Boolean,
+    canCancel: Boolean = fixedAddress,
+) {
+    var email by remember(address) { mutableStateOf(address) }
+    var password by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it },
+        label = { Text("Gmail address") },
+        singleLine = true,
+        enabled = !fixedAddress,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth().testTag("gmailAddress"),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("App password") },
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        trailingIcon = {
+            TextButton(onClick = { visible = !visible }) { Text(if (visible) "Hide" else "Show") }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("gmailPassword"),
+    )
+    Hint("Not your Gmail password: a 16-letter app password from that Google account (needs 2-Step Verification).")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = {
+                vm.connectGmail(email, password)
+                password = ""
+                onDone()
+            },
+            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+        ) { Text("Connect") }
+        TextButton(onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
+        }) { Text("Create an app password") }
+    }
+    if (canCancel) TextButton(onClick = onDone) { Text("Cancel") }
+}
+
+/** What a running Gmail sync is doing, for all accounts. */
+@Composable
+private fun GmailProgress(gmail: MainViewModel.GmailUi) {
+    gmail.activity?.let {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("gmailProgress"))
+        }
+        if (gmail.total > 0) {
+            LinearProgressIndicator(
+                progress = { gmail.done.toFloat() / gmail.total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
-/** Always-visible Gmail status: account, what's happening now, last check, last error. */
+/** One account's status: address, last check, last error. */
 @Composable
-private fun GmailStatus(gmail: MainViewModel.GmailUi) {
+private fun GmailAccountCard(account: MainViewModel.GmailAccountUi) {
     Card(Modifier.fillMaxWidth().testTag("gmailStatus")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (gmail.email.isNotBlank()) "Connected: ${gmail.email}" else "Not connected",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            gmail.activity?.let {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("gmailProgress"))
-                }
-                if (gmail.total > 0) {
-                    LinearProgressIndicator(
-                        progress = { gmail.done.toFloat() / gmail.total },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            if (gmail.lastCheckAt > 0) {
-                Hint("Last check: ${formatWhen(gmail.lastCheckAt)}. Looked at ${gmail.lastScanned} emails, added ${gmail.lastAdded} transactions.")
-            } else if (gmail.email.isNotBlank()) {
+            Text("Connected: ${account.email}", style = MaterialTheme.typography.bodyMedium)
+            if (account.lastCheckAt > 0) {
+                Hint("Last check: ${formatWhen(account.lastCheckAt)}. Looked at ${account.lastScanned} emails, added ${account.lastAdded} transactions.")
+            } else {
                 Hint("Not checked yet.")
             }
-            if (gmail.lastError.isNotBlank()) {
+            if (account.lastError.isNotBlank()) {
                 Text(
-                    "Last error (${formatWhen(gmail.lastErrorAt)}): ${gmail.lastError}",
+                    "Last error (${formatWhen(account.lastErrorAt)}): ${account.lastError}",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )

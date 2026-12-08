@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-/** Small key-value settings. The Gmail app password is kept encrypted by [SecretStore]. */
+/** Small key-value settings. Gmail app passwords are kept encrypted by [SecretStore]. */
 class Settings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secrets = SecretStore(context)
@@ -34,62 +34,120 @@ class Settings(context: Context) {
         get() = prefs.getLong("sms_stopped_at", 0)
         set(v) = prefs.edit { putLong("sms_stopped_at", v) }
 
-    var lastEmailScan: Long
-        get() = prefs.getLong("last_email_scan", 0)
-        set(v) = prefs.edit { putLong("last_email_scan", v) }
-
-    var lastEmailStatus: String
-        get() = prefs.getString("last_email_status", "").orEmpty()
-        set(v) = prefs.edit { putString("last_email_status", v) }
-
-    /** When Gmail was last checked (successfully or not), and what happened. */
+    /** When any Gmail account was last checked (successfully or not), for "check when stale". */
     var lastEmailCheckAt: Long
         get() = prefs.getLong("last_email_check_at", 0)
         set(v) = prefs.edit { putLong("last_email_check_at", v) }
 
-    var lastEmailAdded: Int
-        get() = prefs.getInt("last_email_added", 0)
-        set(v) = prefs.edit { putInt("last_email_added", v) }
+    /** The Gmail addresses alerts are read from, each added once its app password worked. */
+    val gmailAccounts: List<String>
+        get() {
+            migrateSingleGmailAccount()
+            return prefs.getString("gmail_accounts", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        }
 
-    var lastEmailScanned: Int
-        get() = prefs.getInt("last_email_scanned", 0)
-        set(v) = prefs.edit { putInt("last_email_scanned", v) }
+    val gmailConnected: Boolean get() = gmailAccounts.isNotEmpty()
 
-    /** Last Gmail sign-in or sync error, shown in Settings until the next success. */
-    var gmailLastError: String
-        get() = prefs.getString("gmail_last_error", "").orEmpty()
-        set(v) = prefs.edit { putString("gmail_last_error", v) }
+    /** Some account can be synced: connected and its app password not rejected. */
+    val gmailCanSync: Boolean get() = gmailAccounts.any { !gmail(it).needsSignIn }
 
-    var gmailLastErrorAt: Long
-        get() = prefs.getLong("gmail_last_error_at", 0)
-        set(v) = prefs.edit { putLong("gmail_last_error_at", v) }
+    fun gmail(address: String) = GmailAccount(address)
 
-    fun recordGmailError(message: String) {
-        gmailLastError = message
-        gmailLastErrorAt = System.currentTimeMillis()
+    fun addGmailAccount(address: String) {
+        val list = gmailAccounts
+        if (list.any { it.equals(address, ignoreCase = true) }) return
+        prefs.edit { putString("gmail_accounts", (list + address).joinToString("\n")) }
     }
 
-    fun clearGmailError() {
-        gmailLastError = ""
-        gmailLastErrorAt = 0
+    /** Forgets an account: its address, its app password and where its scans got to. */
+    fun removeGmailAccount(address: String) {
+        val a = gmail(address)
+        a.appPassword = ""
+        prefs.edit {
+            putString("gmail_accounts", gmailAccounts.filterNot { it.equals(address, ignoreCase = true) }.joinToString("\n"))
+            ACCOUNT_KEYS.forEach { remove(a.key(it)) }
+        }
     }
 
-    /** The Gmail address alerts are read from, set once its app password worked. */
-    var gmailAddress: String
-        get() = prefs.getString("gmail_address", "").orEmpty()
-        set(v) = prefs.edit { putString("gmail_address", v) }
+    /** One Gmail account's app password (stored encrypted) and sync state. */
+    inner class GmailAccount(val address: String) {
+        internal fun key(name: String) = "$name:${address.lowercase()}"
 
-    /** A Google app password (16 letters), stored encrypted. */
-    var gmailAppPassword: String
-        get() = secrets.get("gmail_app_password")
-        set(v) = secrets.put("gmail_app_password", v)
+        /** A Google app password (16 letters), stored encrypted. */
+        var appPassword: String
+            get() = secrets.get(key("gmail_app_password"))
+            set(v) = secrets.put(key("gmail_app_password"), v)
 
-    val gmailConnected: Boolean get() = gmailAddress.isNotBlank()
+        /** When the last complete pass started; the next one reads from (a little before) here. */
+        var lastScan: Long
+            get() = prefs.getLong(key("last_email_scan"), 0)
+            set(v) = prefs.edit { putLong(key("last_email_scan"), v) }
 
-    /** True when Gmail rejected the saved app password (revoked or changed): the user must enter a new one. */
-    var gmailNeedsSignIn: Boolean
-        get() = prefs.getBoolean("gmail_needs_sign_in", false)
-        set(v) = prefs.edit { putBoolean("gmail_needs_sign_in", v) }
+        /** True when Gmail rejected the saved app password (revoked or changed): the user must enter a new one. */
+        var needsSignIn: Boolean
+            get() = prefs.getBoolean(key("gmail_needs_sign_in"), false)
+            set(v) = prefs.edit { putBoolean(key("gmail_needs_sign_in"), v) }
+
+        var status: String
+            get() = prefs.getString(key("last_email_status"), "").orEmpty()
+            set(v) = prefs.edit { putString(key("last_email_status"), v) }
+
+        var lastCheckAt: Long
+            get() = prefs.getLong(key("last_email_check_at"), 0)
+            set(v) = prefs.edit { putLong(key("last_email_check_at"), v) }
+
+        var lastAdded: Int
+            get() = prefs.getInt(key("last_email_added"), 0)
+            set(v) = prefs.edit { putInt(key("last_email_added"), v) }
+
+        var lastScanned: Int
+            get() = prefs.getInt(key("last_email_scanned"), 0)
+            set(v) = prefs.edit { putInt(key("last_email_scanned"), v) }
+
+        /** Last sign-in or sync error, shown in Settings until the next success. */
+        var lastError: String
+            get() = prefs.getString(key("gmail_last_error"), "").orEmpty()
+            set(v) = prefs.edit { putString(key("gmail_last_error"), v) }
+
+        var lastErrorAt: Long
+            get() = prefs.getLong(key("gmail_last_error_at"), 0)
+            set(v) = prefs.edit { putLong(key("gmail_last_error_at"), v) }
+
+        fun recordError(message: String) {
+            lastError = message
+            lastErrorAt = System.currentTimeMillis()
+        }
+
+        fun clearError() {
+            lastError = ""
+            lastErrorAt = 0
+        }
+    }
+
+    /**
+     * Earlier versions kept one account under unscoped keys ("gmail_address", "last_email_scan"):
+     * moves it into the list, with its password and scan state, so it carries on where it was.
+     */
+    private fun migrateSingleGmailAccount() {
+        val old = prefs.getString("gmail_address", "").orEmpty()
+        if (old.isBlank()) return
+        val a = GmailAccount(old)
+        secrets.get("gmail_app_password").takeIf { it.isNotEmpty() }?.let { a.appPassword = it }
+        secrets.put("gmail_app_password", "")
+        prefs.edit {
+            if (prefs.getString("gmail_accounts", "").isNullOrBlank()) putString("gmail_accounts", old)
+            putLong(a.key("last_email_scan"), prefs.getLong("last_email_scan", 0))
+            putBoolean(a.key("gmail_needs_sign_in"), prefs.getBoolean("gmail_needs_sign_in", false))
+            putString(a.key("last_email_status"), prefs.getString("last_email_status", "").orEmpty())
+            putLong(a.key("last_email_check_at"), prefs.getLong("last_email_check_at", 0))
+            putInt(a.key("last_email_added"), prefs.getInt("last_email_added", 0))
+            putInt(a.key("last_email_scanned"), prefs.getInt("last_email_scanned", 0))
+            putString(a.key("gmail_last_error"), prefs.getString("gmail_last_error", "").orEmpty())
+            putLong(a.key("gmail_last_error_at"), prefs.getLong("gmail_last_error_at", 0))
+            listOf("gmail_address", "last_email_scan", "gmail_needs_sign_in", "last_email_status", "last_email_added",
+                "last_email_scanned", "gmail_last_error", "gmail_last_error_at").forEach { remove(it) }
+        }
+    }
 
     /** Which one-time Gmail re-read this phone has done (see GmailImporter). */
     var emailRescanVersion: Int
@@ -120,6 +178,11 @@ class Settings(context: Context) {
         set(v) = prefs.edit { putInt("reminder_minute", v) }
 
     companion object {
+        private val ACCOUNT_KEYS = listOf(
+            "last_email_scan", "gmail_needs_sign_in", "last_email_status", "last_email_check_at",
+            "last_email_added", "last_email_scanned", "gmail_last_error", "gmail_last_error_at",
+        )
+
         /** How far back the first scan looks. */
         const val INITIAL_LOOKBACK_DAYS = 180L
     }

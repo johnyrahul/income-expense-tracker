@@ -26,6 +26,11 @@ data class ParsedTransaction(
     val reference: String?,
     /** Mutual fund / SIP purchase: counted as an Investments expense, with no bank account. */
     val isInvestment: Boolean = false,
+    /**
+     * A bill-pay app's own receipt (Amazon Pay). Counted when nothing else reports the payment (paid
+     * from the app's balance); a bank or card alert for the same payment wins.
+     */
+    val isAppReceipt: Boolean = false,
 )
 
 data class CategoryGuess(

@@ -93,42 +93,63 @@ class GmailImporter(
     }
 
     private suspend fun syncLocked(): Result {
-        if (!settings.gmailConnected) return Result(0, 0, "Gmail is not connected")
+        val accounts = settings.gmailAccounts
+        if (accounts.isEmpty()) return Result(0, 0, "Gmail is not connected")
         if (settings.emailRescanVersion < EMAIL_RESCAN_VERSION) {
             // Earlier builds marked a scan done even when email bodies couldn't be read: read the
             // whole window again. Emails already imported are skipped without downloading them.
             // Version 1: read everything again (bodies were skipped). Version 2: re-read only the
             // emails stored without their body (some bank emails' text wasn't found).
-            if (settings.emailRescanVersion < 1) repo.forgetReadEmails()
-            settings.lastEmailScan = 0
+            // Version 3: read everything again once, for alerts earlier parsers skipped (Scapia, ICICI
+            // and Amazon Pay emails, Axis alerts whose footer mentions an OTP).
+            if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
+            accounts.forEach { settings.gmail(it).lastScan = 0 }
             settings.emailBodyRefreshPending = true
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
         }
-        val r = withContext(Dispatchers.IO) { syncInternal() }
-        settings.lastEmailCheckAt = System.currentTimeMillis()
-        // A sync that failed before searching keeps the last real counts.
-        if (r.scanned > 0 || r.error == null) {
-            settings.lastEmailAdded = r.added
-            settings.lastEmailScanned = r.scanned
+        // Each account in turn; a failing one doesn't stop the others.
+        val results = accounts.map { address ->
+            val account = settings.gmail(address)
+            if (account.needsSignIn) return@map Result(0, 0, LOGIN_REJECTED, needsSignIn = true)
+            val r = withContext(Dispatchers.IO) { syncInternal(account, label = if (accounts.size > 1) address else null) }
+            account.lastCheckAt = System.currentTimeMillis()
+            // A sync that failed before searching keeps the last real counts.
+            if (r.scanned > 0 || r.error == null) {
+                account.lastAdded = r.added
+                account.lastScanned = r.scanned
+            }
+            if (r.error == null) account.clearError() else account.recordError(r.error)
+            Log.i(TAG, "sync ${address.substringAfter('@')}: scanned=${r.scanned} added=${r.added} error=${r.error}")
+            r
         }
-        if (r.error == null) settings.clearGmailError() else settings.recordGmailError(r.error)
-        Log.i(TAG, "sync: scanned=${r.scanned} added=${r.added} error=${r.error}")
-        return r
+        settings.lastEmailCheckAt = System.currentTimeMillis()
+        // Emails stored without their body are re-read until every account has had a full pass.
+        if (settings.emailBodyRefreshPending && results.all { it.error == null }) settings.emailBodyRefreshPending = false
+        // With several accounts, each error says which account it is about.
+        val errors = results.mapIndexedNotNull { i, r -> r.error?.let { if (accounts.size > 1) "${accounts[i]}: $it" else it } }
+        return Result(
+            added = results.sumOf { it.added },
+            scanned = results.sumOf { it.scanned },
+            error = errors.joinToString("\n").ifEmpty { null },
+            needsSignIn = results.any { it.needsSignIn },
+        )
     }
 
-    private suspend fun syncInternal(): Result {
-        val password = settings.gmailAppPassword
+    private suspend fun syncInternal(account: Settings.GmailAccount, label: String?): Result {
+        val address = account.address
+        val password = account.appPassword
         if (password.isBlank()) {
-            settings.gmailNeedsSignIn = true
-            return Result(0, 0, "Enter your Gmail app password again in Settings.", needsSignIn = true)
+            account.needsSignIn = true
+            return Result(0, 0, "Enter the Gmail app password for $address again in Settings.", needsSignIn = true)
         }
         // Look back 2 days past the last scan: Gmail's IMAP date search works in whole days.
-        val since = settings.lastEmailScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(2))
+        val since = account.lastScan.takeIf { it > 0 }?.minus(TimeUnit.DAYS.toMillis(2))
             ?: (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
         val startedAt = System.currentTimeMillis()
         var added = 0
         var scanned = 0
-        val address = settings.gmailAddress
+        // "Checking emails (a@gmail.com)" when there is more than one account.
+        fun stage(text: String) = if (label == null) text else "$text ($label)"
         return try {
             // 1. Find the alert emails and keep the ones not imported yet, by UID.
             val pending = ArrayList<Pair<Long, String>>()
@@ -136,7 +157,7 @@ class GmailImporter(
             val refresh = HashSet<String>()
             val refreshBodies = settings.emailBodyRefreshPending
             withRetries("search") { withMailbox(address, password) { folder ->
-                _progress.value = Progress("Looking for bank alert emails…")
+                _progress.value = Progress(stage("Looking for bank alert emails…"))
                 pending.clear()
                 refresh.clear()
                 scanned = 0
@@ -148,7 +169,7 @@ class GmailImporter(
                 val uids = folder as UIDFolder
                 for (msg in found) {
                     scanned++
-                    if (scanned % 100 == 0) _progress.value = Progress("Checking emails", scanned, found.size)
+                    if (scanned % 100 == 0) _progress.value = Progress(stage("Checking emails"), scanned, found.size)
                     val key = "email:" + messageKey(msg, folder)
                     if (!repo.messageAlreadyImported(key)) {
                         pending += uids.getUID(msg) to key
@@ -158,7 +179,7 @@ class GmailImporter(
                     }
                 }
             } }
-            settings.gmailNeedsSignIn = false
+            account.needsSignIn = false
             Log.i(TAG, "found $scanned alert emails, ${pending.size} new")
 
             // 2. Download and parse the new ones in small batches. If Gmail drops the connection,
@@ -179,7 +200,7 @@ class GmailImporter(
                                 add(FetchProfile.Item.CONTENT_INFO)
                             })
                             for ((i, msg) in msgs.withIndex()) {
-                                _progress.value = Progress("Reading emails", next + i + 1, pending.size)
+                                _progress.value = Progress(stage("Reading emails"), next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
                                 if (ingest(msg, key, refresh = key in refresh)) added++
                             }
@@ -191,28 +212,25 @@ class GmailImporter(
                     val wait = RECONNECT_WAITS_SECONDS[reconnects++]
                     // Wait before logging in again: an instant retry fails the same way.
                     Log.w(TAG, "connection lost at ${next}/${pending.size} (${causes(e)}), reconnecting in ${wait}s ($reconnects)")
-                    _progress.value = Progress("Gmail dropped the connection, trying again in ${wait}s", next, pending.size)
+                    _progress.value = Progress(stage("Gmail dropped the connection, trying again in ${wait}s"), next, pending.size)
                     delay(wait * 1000L)
                 }
             }
             // Only a complete pass moves the window on, so nothing is skipped for good.
-            settings.lastEmailScan = startedAt
-            if (refreshBodies) {
-                Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
-                settings.emailBodyRefreshPending = false
-            }
-            settings.lastEmailStatus = "OK, checked $scanned emails"
+            account.lastScan = startedAt
+            if (refreshBodies) Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
+            account.status = "OK, checked $scanned emails"
             Result(added, scanned, null)
         } catch (e: AuthenticationFailedException) {
             Log.w(TAG, "login rejected during sync: ${e.message}")
-            settings.gmailNeedsSignIn = true
-            settings.lastEmailStatus = "Login failed"
+            account.needsSignIn = true
+            account.status = "Login failed"
             Result(added, scanned, LOGIN_REJECTED, needsSignIn = true)
         } catch (e: MessagingException) {
             // Log the cause chain as text: Android drops the stack trace of some network errors
             // (e.g. UnknownHostException), which hides why the connection failed.
             Log.w(TAG, "sync failed: ${causes(e)}", e)
-            settings.lastEmailStatus = "Error: ${causes(e)}"
+            account.status = "Error: ${causes(e)}"
             Result(added, scanned, "Couldn't read all of Gmail (${e.javaClass.simpleName}). It will try again later.")
         }
     }
@@ -300,7 +318,9 @@ class GmailImporter(
         }
         // Alert details are near the top; footers often carry promo text that confuses parsing.
         // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
-        val text = "${msg.subject.orEmpty()}. ${body.take(BODY_CHARS)}"
+        // Some plain-text parts (Axis UPI alerts) start with ~1,500 characters of blank lines: squeeze
+        // whitespace first, or the cut keeps none of the alert.
+        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(BODY_CHARS)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
@@ -337,7 +357,7 @@ class GmailImporter(
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
-        private const val EMAIL_RESCAN_VERSION = 2
+        private const val EMAIL_RESCAN_VERSION = 3
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
@@ -353,6 +373,8 @@ class GmailImporter(
         private val SUBJECT_WORDS = listOf(
             "debited", "credited", "debit", "credit", "transaction", "txn", "spent", "payment", "alert",
             "upi", "withdraw", "purchase", "refund", "received", "statement",
+            // Brokers' fund order confirmations, which name the fund a SIP debit bought.
+            "order sent to amc", "investment successful", "investments are successful",
         )
 
         /** Parts of bank and card issuer sender addresses (matched anywhere in From). */
@@ -374,8 +396,8 @@ class GmailImporter(
             .trim()
 
         /**
-         * The readable text of an email. Takes the richer of the plain-text and HTML versions (some
-         * banks send an empty plain-text part next to the real HTML one), and reads a part's raw
+         * The readable text of an email. Takes the longer of the plain-text and HTML versions (some
+         * banks send an empty or stale plain-text part next to the real HTML one), and reads a part's raw
          * bytes when JavaMail can't decode it as a String (unusual charsets).
          */
         internal fun extractText(part: Part): String = when {
@@ -383,11 +405,10 @@ class GmailImporter(
             part.isMimeType("text/html") -> htmlToText(partText(part))
             part.isMimeType("multipart/alternative") -> {
                 val mp = part.content as Multipart
-                val texts = (0 until mp.count).map { extractText(mp.getBodyPart(it)) }
-                // Prefer plain text when it says as much as the HTML; otherwise the longer one.
-                val plain = (0 until mp.count).firstOrNull { mp.getBodyPart(it).isMimeType("text/plain") }?.let { texts[it] }.orEmpty()
-                val best = texts.maxByOrNull { it.length }.orEmpty()
-                if (plain.isNotBlank() && plain.length * 2 >= best.length) plain else best
+                // The longer version (plain text on a tie). A short plain-text part can be a stale
+                // template: Amazon Pay's says "has failed" while its HTML (what Gmail shows) says
+                // "is successful". Checked on 523 alert emails: no other result changed.
+                (0 until mp.count).map { extractText(mp.getBodyPart(it)) }.maxByOrNull { it.length }.orEmpty()
             }
             part.isMimeType("multipart/*") -> {
                 val mp = part.content as Multipart

@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = coroutineScope {
         val app = applicationContext as ExpenseTrackerApp
-        if (!app.settings.gmailConnected || app.settings.gmailNeedsSignIn) return@coroutineScope Result.success()
+        if (!app.settings.gmailCanSync) return@coroutineScope Result.success()
         // Keep the notification's progress up to date. Starting a foreground service isn't
         // allowed from every state (e.g. a periodic run in the background); then the job runs
         // without one.

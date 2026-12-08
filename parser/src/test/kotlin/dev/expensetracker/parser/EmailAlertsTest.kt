@@ -194,6 +194,21 @@ class EmailAlertsTest {
         assertEquals(643370L, t.balancePaise)
     }
 
+    @Test fun dcbFooterAtmIsNotACashWithdrawal() {
+        val text = (
+            "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your account number " +
+                "***1234 is debited by INR 100.00 on 02-12-2026 07:41:26 PM IST on account of outward fund transfer. Available Bal is INR 6433.7 " +
+                "For clarification please contact DCB Customer Care 022-68997777 Thank you P.S. Track your DCB Account transactions with SMS alerts. " +
+                "It is free! Please remember to update your mobile phone number at the nearest DCB Bank ATM or branch."
+        )
+        val t = parse(text, "alerts@dcb.bank.in")
+        assertEquals(PaymentMode.OTHER, t.mode)
+        assertNull(t.merchant)
+        assertEquals(643370L, t.balancePaise)
+        // No payee: still a transfer (counted as spending), for the user to review.
+        assertEquals(CategoryGuess(Categorizer.TRANSFERS, false), Categorizer.categorize(t, text))
+    }
+
     @Test fun dcbTransferEmailNamesThePayee() {
         val t = parse(
             "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your DCB Account " +
@@ -344,5 +359,146 @@ class EmailAlertsTest {
         val big = category(yesCardSpend("NIMISHA E S").replace("INR 120.00", "INR 2,500.00"), "alerts@yes.bank.in")
         assertEquals(Categorizer.LOCAL_SHOP, big.category)
         assertFalse(big.confident)
+    }
+
+    // --- Footers ------------------------------------------------------------------------------------
+
+    private val axisFooter = " ****This is a system generated communication and does not require signature. **** E001001828_07_2023 " +
+        "Reach us at: Chat Web Support Mobile App Internet Banking WhatsApp Branch Locator Copyright Axis Bank Ltd. All rights reserved. " +
+        "Please do not share your Internet Banking details, such as user ID/password or your Credit/Debit Card number/CVV/OTP with anyone, " +
+        "either over phone or through email."
+
+    @Test fun axisAchAlertWithSecurityFooterIsNotTakenForAnOtp() {
+        val text = "Debit transaction alert for Axis Bank A/c. 01-12-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your " +
+            "A/c no. XX1234 has been debited with INR 10000.00 on 01-12-2026 06:57:55 IST by ACH-DR-BD-BSE Limited-TXVN. Regards, Axis Bank Ltd." + axisFooter
+        val t = parse(text, "alerts@axis.bank.in")
+        assertEquals(10_000_00L, t.amountPaise)
+        assertEquals(AccountKind.BANK, t.accountKind)
+        assertEquals(PaymentMode.OTHER, t.mode)
+        assertEquals("Investments", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun axisUpiSummaryFooterDoesNotMakeItACardSpend() {
+        val text = "INR 1653.00 was debited from your A/c no. XX1234.. 01-12-2026 Dear Customer, Here's the summary of your transaction: " +
+            "Amount Debited: INR 1653.00 Account Number: XX1234 Date & Time: 01-12-26, 16:50:55 IST Transaction Info: UPI/P2M/917400000000/SOME MERCHANT " +
+            "If this transaction was not initiated by you: To block UPI: SMS BLOCKUPI <Customer ID> to +919951860002 from your registered mobile number. " +
+            "Always open to help you. Regards, Axis Bank Ltd." + axisFooter
+        val t = parse(text, "alerts@axis.bank.in")
+        assertEquals(1653_00L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(AccountKind.BANK, t.accountKind)
+        assertEquals(PaymentMode.UPI, t.mode)
+        assertEquals("1234", t.accountLast4)
+    }
+
+    // --- Bill-pay app receipts ------------------------------------------------------------------------
+
+    @Test fun amazonPayBillReceiptIsAWalletBill() {
+        val text = "Your Electricity bill payment for Rs.220.00 is successful. Hi Customer, Your bill payment of Electricity is successful. " +
+            "Paid to Kerala Electricity Payment Details Amount ₹220 Convenience fee ₹0 Paid Amount ₹220.00 Order Id 403-0000000-0000000 " +
+            "Subscriber Id 1100000000000 Bharat Connect Reference Number AZ0163350858500000 Order date 01 December 2026"
+        val t = parse(text, "no-reply@amazonpay.in")
+        assertEquals(220_00L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("Kerala Electricity", t.merchant)
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals(TransactionParser.AMAZON_PAY, t.bank)
+        assertTrue(t.isAppReceipt)
+        assertEquals(CategoryGuess("Bills & Utilities", true), Categorizer.categorize(t, text))
+    }
+
+    @Test fun amazonPayFailuresAndRemindersAreIgnored() {
+        assertNull(TransactionParser.parse(
+            "Your Electricity bill payment for Rs.220.00 is successful. Hi Customer, We are sorry that your Electricity bill payment for Rs.220.00 has failed.",
+            "no-reply@amazonpay.in",
+        ))
+        assertNull(TransactionParser.parse(
+            "Payment Reminder. Hi Customer, Your electricity bill payment is due on 11 Dec 2026. Due for Amount Kerala State Electricity Board Ltd. ₹ 220.00",
+            "no-reply@amazonpay.in",
+        ))
+    }
+
+    // --- Scapia card emails ---------------------------------------------------------------------------
+
+    @Test fun scapiaAddOnEmailIsACardSpend() {
+        val text = "Your add-on made a transaction. Desktop (Light) 96 Your add-on made a transaction Priya made a transaction on their add-on " +
+            "Scapia Federal Credit Card on 2026-12-03 11:03:46 Amount\u200a ₹150.00\u200a\nMerchant Nair Store You can view the complete transaction " +
+            "history and rewards anytime on the Scapia app."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(150_00L, t.amountPaise)
+        assertEquals("Nair Store", t.merchant)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Federal", t.bank)
+        // "Store" is usually a provision store (user's choice, 2026-12-08), to review.
+        assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(t, text))
+    }
+
+    @Test fun scapiaPaymentEmailIsACardSpend() {
+        val text = "Your transaction was successful. Desktop (Light) 96 Your transaction was successful! Your payment on 07-12-2026 at 06:48 PM " +
+            "using your Scapia Federal RuPay Credit Card ending in 1959 has been successfully processed. Amount ₹406.00 Merchant Swiggy " +
+            "Not you? Head to Support on the Scapia app or call 18002961199."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(406_00L, t.amountPaise)
+        assertEquals("Swiggy", t.merchant)
+        assertEquals("1959", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Food & Dining", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun credPaymentConfirmationIsIgnored() {
+        // The bank's own debit ("... to CRED Club") is the record; CRED's receipt would repeat it.
+        assertNull(TransactionParser.parse(
+            "your credit card bill payment was successful. Your credit card payment was successful in 5.8 seconds YES Bank •••• 1234 " +
+                "payment details amount paid ₹74,790.31 payment date Dec 04, 2026 credited to card Dec 04, 2026 Payment Method: UPI",
+            "protect@cred.club",
+        ))
+    }
+
+    @Test fun axisUpiToAMaskedAccountHasNoPayeeFromTheFooter() {
+        val text = "INR 30000.00 was debited from your A/c no. XX1234.. 06-12-2026 Dear Customer, Here's the summary of your transaction: " +
+            "Amount Debited: INR 30000.00 Account Number: XX1234 Date & Time: 06-12-26, 15:01:16 IST Transaction Info: UPI/P2A/612700000000/XXX109999 " +
+            "If this transaction was not initiated by you: To block UPI: SMS BLOCKUPI <Customer ID> to +919951860002 from your registered mobile number."
+        val t = parse(text, "alerts@axis.bank.in")
+        assertNull(t.merchant)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(CategoryGuess(Categorizer.TRANSFERS, false), Categorizer.categorize(t, text))
+    }
+
+    @Test fun amazonPayMerchantPaymentIsAWalletSpend() {
+        val text = "Your payment of ₹ 385.22 to Zomato Limited was successful. Hi Customer, Your payment to Zomato Limited is Approved. " +
+            "Amount: ₹385.22 Payment date: Saturday, 05 December, 2026 21:44:42 PM IST"
+        val t = parse(text, "no-reply@amazonpay.in")
+        assertEquals(385_22L, t.amountPaise)
+        assertEquals("Zomato Limited", t.merchant)
+        assertTrue(t.isAppReceipt)
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals("Food & Dining", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun iciciCardUsedForATransactionIsASpend() {
+        val text = "Transaction alert for your ICICI Bank Credit Card. Dear Customer, Your ICICI Bank Credit Card XX1234 has been used for a " +
+            "transaction of INR 304.00 on Dec 05, 2026 at 04:28:25. Info: AMAZON PAY IN E COMMERCE. The Available Credit Limit on your card " +
+            "is INR 5,58,587.51 and Total Credit Limit is INR 6,00,000.00. The above limits are a total of the limits of all the Credit Cards " +
+            "issued to the primary card holder. In case you have not done this transaction, call 18002662. This is an auto-generated e-mail. " +
+            "Discover a new way of paying your Credit Card bills from your bank account. 24x7 ATM Services"
+        val t = parse(text, "credit_cards@icici.bank.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(304_00L, t.amountPaise)
+        assertEquals("AMAZON PAY IN E COMMERCE", t.merchant)
+        assertEquals("1234", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals(PaymentMode.CARD, t.mode)
+        assertFalse(t.isCardBillPayment)
+    }
+
+    @Test fun storedAppReceiptsAreReadAsTheirSender() {
+        val amazon = "Your payment of ₹ 385.22 to Zomato Limited was successful. Hi Customer, Your payment to Zomato Limited is Approved. Thank you, Amazon Pay"
+        assertEquals("no-reply@amazonpay.in", TransactionParser.knownSenderOf(amazon))
+        assertTrue(TransactionParser.parse(amazon, TransactionParser.knownSenderOf(amazon))!!.isAppReceipt)
+        val cred = "your credit card bill payment was successful. Your credit card payment was successful in 5.8 seconds YES Bank •••• 1234 amount paid ₹74,790.31"
+        assertNull(TransactionParser.parse(cred, TransactionParser.knownSenderOf(cred)))
+        assertNull(TransactionParser.knownSenderOf("Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26"))
     }
 }
