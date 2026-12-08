@@ -72,7 +72,11 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
             Text(t.merchant.ifBlank { "Unknown payee" }, style = MaterialTheme.typography.titleLarge)
             if (t.category in Categorizer.NON_SPEND_CATEGORIES) {
                 Text(
-                    "Not counted in income or spending: money moving between your own accounts.",
+                    if (t.category == Categorizer.LENDING) {
+                        "Not counted in income or spending: money lent, or paid back."
+                    } else {
+                        "Not counted in income or spending: money moving between your own accounts."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
