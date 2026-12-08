@@ -12,6 +12,8 @@ object Categorizer {
     const val TRANSFERS = "Transfers"
     const val LOCAL_SHOP = "Local Shop"
     const val SERVICES = "Services"
+    /** Spends paid through a payment app (CRED's "Dreamplug") whose purpose the alert doesn't say. */
+    const val PAYMENTS = "Payments"
     /** Money lent to someone, or paid back by them: it comes back, so it isn't spending or income. */
     const val LENDING = "Lending"
 
@@ -22,7 +24,7 @@ object Categorizer {
         "Food & Dining", "Groceries", "Shopping", "Transport", "Fuel", "Bills & Utilities",
         "Rent", "Entertainment", "Health", "Travel", "Education", "EMI & Loans",
         "Investments", "Insurance", "Cash Withdrawal", "Personal Care", "Gifts & Donations",
-        LOCAL_SHOP, SERVICES,
+        LOCAL_SHOP, SERVICES, PAYMENTS,
         TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
     val INCOME_CATEGORIES = listOf(
@@ -40,6 +42,8 @@ object Categorizer {
         "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "toll", "parking", "namma yatri", "bmtc", "best bus", "national highways", "nhai"),
         "Bills & Utilities" to listOf("electricity", "bescom", "tneb", "msedcl", "tata power", "adani elec", "airtel", "jio", "vodafone", "bsnl", "broadband", "act fibernet", "recharge", "dth", "tata play", "water bill", "indane", "bharatgas", "hp gas", "postpaid", "bill pay", "billdesk", "bbps",
             "air fiber", "airfiber", "fiber",
+            // Software subscriptions.
+            "anthropic", "openai", "chatgpt", "github", "google one", "google workspace", "microsoft 365", "adobe", "icloud", "dropbox",
             // Bank account charges (user's choice, 2026-12-08).
             "ser chgs", "service charge", "service charges", "aqb", "sms chgs", "sms charges"),
         "Rent" to listOf("rent", "nobroker", "housing.com", "maintenance"),
@@ -53,6 +57,7 @@ object Categorizer {
             // LIC policies are savings plans, so the premium is an investment (user's choice, 2026-12-08).
             "lic of india", "life insurance corporation"),
         "Insurance" to listOf("insurance", "policybazaar", "hdfc life", "icici pru", "star health", "acko"),
+        PAYMENTS to listOf("dreamplug"),
         "Personal Care" to listOf("salon", "urban company", "urbanclap", "spa"),
         "Cash Withdrawal" to listOf("atm", "cash withdrawal", "withdrawn"),
     )
@@ -129,9 +134,11 @@ object Categorizer {
 
         // Card spends (including RuPay cards on UPI) go to a merchant, never a personal transfer.
         if (txn.accountKind == AccountKind.CREDIT_CARD) {
-            // A card on UPI paying a person's name is a small shop's QR code: a small one is surely that.
-            if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.UPI && looksLikePerson(txn.merchant)) {
-                return CategoryGuess(LOCAL_SHOP, confident = txn.amountPaise < SMALL_SHOP_PAISE)
+            // A card paying a person's name is a small shop's QR code: a small one on UPI is surely
+            // that. Some card alerts don't say UPI (Scapia's), but a cut-short business name
+            // ("DREAMPLUG T") also looks like a person's there, so ask (the answer is remembered).
+            if (txn.type == TxnType.DEBIT && looksLikePerson(txn.merchant)) {
+                return CategoryGuess(LOCAL_SHOP, confident = txn.mode == PaymentMode.UPI && txn.amountPaise < SMALL_SHOP_PAISE)
             }
             return CategoryGuess(OTHER, confident = false)
         }
