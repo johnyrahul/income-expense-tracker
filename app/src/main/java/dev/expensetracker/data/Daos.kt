@@ -219,6 +219,9 @@ interface StatementDao {
     @Update
     suspend fun update(statement: CardStatement)
 
+    @Query("DELETE FROM card_statements WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query("UPDATE card_statements SET accountId = :to WHERE accountId = :from")
     suspend fun moveAccount(from: Long, to: Long)
 

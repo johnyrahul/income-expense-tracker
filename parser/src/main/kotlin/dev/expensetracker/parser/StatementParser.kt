@@ -27,7 +27,7 @@ object StatementParser {
 
     /** "statement", "bill generated", "e-statement": the email is about a card statement. */
     private val STATEMENT_WORDS = Regex(
-        """\b(?:e-?)?statement\b|\bbill\b.{0,60}\b(?:generated|is ready|is out)\b|\b(?:generated|is ready)\b.{0,40}\bbill\b|\bbill summary\b""",
+        """\b(?:e-?)?statement\b|\bbill\b.{0,60}\b(?:generated|is ready|is out|is here|is due)\b|\b(?:generated|is ready)\b.{0,40}\bbill\b|\bbill summary\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CARD_WORDS = Regex("""\bcredit\s*card\b|\bcard\b""", RegexOption.IGNORE_CASE)
@@ -62,13 +62,15 @@ object StatementParser {
         Regex("""\bpay\s+(?:by|before|on or before)\s*:?\s*$DATE""", RegexOption.IGNORE_CASE),
         Regex("""\bdue\s*:?\s*$DATE""", RegexOption.IGNORE_CASE),
     )
-    private val STATEMENT_DATE = Regex("""\bstatement\s+(?:date|generated on|dated)\s*(?:is|:|-)?\s*$DATE""", RegexOption.IGNORE_CASE)
+    /** "Statement date: 8 Dec", "bill generated on Jun 24, 2026" (CRED). */
+    private val STATEMENT_DATE = Regex("""\b(?:statement|bill)\s+(?:date|generated on|dated)\s*(?:is|:|-)?\s*$DATE""", RegexOption.IGNORE_CASE)
     private val PERIOD_END = Regex("""\b(?:statement\s+)?(?:for the\s+)?period\b.{0,40}?\bto\s*$DATE""", RegexOption.IGNORE_CASE)
 
     private val CARD_LAST4 = listOf(
         Regex("""(?<!\d)\d{4}\s*[xX*]{4}\s*[xX*]{4}\s*(\d{4})(?!\d)"""),
         Regex("""\bcard\b.{0,40}?\b(?:ending|ending with|ending in|no\.?|number)\s*:?\s*(?:[xX*]+\s*)?(\d{4})(?!\d)""", RegexOption.IGNORE_CASE),
-        Regex("""(?<![A-Za-z0-9])[xX*]{2,}\s?(\d{4})(?!\d)"""),
+        // "XX1234", "XXXX-3007", "•••• 1537" (CRED), "xxxx-3007" (Kiwi).
+        Regex("""(?<![A-Za-z0-9])[xX*•●]{2,}\s?-?\s?(\d{4})(?!\d)"""),
     )
 
     fun parse(text: String, sender: String?, received: LocalDate): ParsedStatement? {
@@ -95,12 +97,26 @@ object StatementParser {
             return null
         }
         return ParsedStatement(
-            bank = Banks.detect(sender, clean) ?: if (sender.orEmpty().contains("scapia", ignoreCase = true)) "Federal" else null,
+            bank = cardBank(sender, clean) ?: if (sender.orEmpty().contains("scapia", ignoreCase = true)) "Federal" else null,
             cardLast4 = last4,
             totalDuePaise = total,
             dueDate = dueDate,
             statementDate = statementDate,
         )
+    }
+
+    /**
+     * The card's bank: the sender's, else the bank named just before the first "card", else any
+     * bank in the text. Bill-payment apps (CRED, Kiwi) send these too, with other banks' offers in
+     * the same email, so the first bank anywhere in the text can be the wrong one.
+     */
+    private fun cardBank(sender: String?, text: String): String? {
+        if (!sender.isNullOrBlank()) Banks.detect(sender, "")?.let { return it }
+        for (m in Regex("""\bcard\b""", RegexOption.IGNORE_CASE).findAll(text)) {
+            val before = text.substring(maxOf(0, m.range.first - 40), m.range.first)
+            Banks.detect(null, before)?.let { return it }
+        }
+        return Banks.detect(null, text)
     }
 
     private fun isCardIssuerSender(sender: String?): Boolean =
