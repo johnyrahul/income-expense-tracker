@@ -42,6 +42,7 @@ fun OverviewListScreen(vm: MainViewModel, kind: OverviewList, onBack: () -> Unit
         OverviewList.SPENT -> overview.totals.spentPaise
         OverviewList.INVESTED -> overview.totals.investedPaise
         OverviewList.MOVED -> items.filter { !it.txn.isIncome }.sumOf { it.txn.amountPaise }
+        OverviewList.CARD_BILLS -> overview.totals.cardBillPaise
     }
     val refunds = if (kind == OverviewList.SPENT) {
         items.filter { overview.buckets[it.txn.id] == Bucket.REFUND }.sumOf { it.txn.amountPaise }
@@ -65,6 +66,7 @@ fun OverviewListScreen(vm: MainViewModel, kind: OverviewList, onBack: () -> Unit
                     Text(MONTH.format(overview.month), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Text(
                         if (kind == OverviewList.MOVED) "${items.size} transactions, ${formatPaise(total)} moved"
+                        else if (kind == OverviewList.CARD_BILLS) "${overview.totals.cardBillCount} ${if (overview.totals.cardBillCount == 1) "bill" else "bills"}, ${formatPaise(total)} paid"
                         else "${items.size} ${if (items.size == 1) "transaction" else "transactions"}, ${formatPaise(total)}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -73,7 +75,8 @@ fun OverviewListScreen(vm: MainViewModel, kind: OverviewList, onBack: () -> Unit
                         kind == OverviewList.SPENT && refunds > 0 -> "After ${formatPaise(refunds)} of refunds and cashback. Investments are counted under Invested."
                         kind == OverviewList.SPENT -> "Investments are counted under Invested, not here."
                         kind == OverviewList.INVESTED -> "Investments, plus money put into accounts you marked as savings."
-                        kind == OverviewList.MOVED -> "Money moving between your own accounts and card bill payments. Not counted as income or spending. Tap one to fix it if it's marked wrongly."
+                        kind == OverviewList.MOVED -> "Money moving between your own accounts, and money lent or paid back. Not counted as income or spending. Tap one to fix it if it's marked wrongly."
+                        kind == OverviewList.CARD_BILLS -> "Credit card bills paid from your bank accounts, and the cards' payment-received alerts. Not counted as spending: the card spends already are."
                         else -> "Refunds and cashback are not counted here; they reduce Spent."
                     }
                     Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

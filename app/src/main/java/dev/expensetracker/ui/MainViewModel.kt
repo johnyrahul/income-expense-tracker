@@ -105,7 +105,8 @@ enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
     INCOME("Income", setOf(Bucket.INCOME)),
     SPENT("Spent", setOf(Bucket.SPENT, Bucket.REFUND)),
     INVESTED("Invested", setOf(Bucket.INVESTED)),
-    MOVED("Transfers & card bills", setOf(Bucket.MOVED)),
+    MOVED("Self transfers & lending", setOf(Bucket.MOVED)),
+    CARD_BILLS("Card bills paid", setOf(Bucket.CARD_BILL)),
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
