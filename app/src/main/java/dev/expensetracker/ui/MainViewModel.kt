@@ -324,6 +324,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _billReminders.value = on
     }
 
+    private val _appLock = MutableStateFlow(settings.appLockEnabled)
+    val appLock: StateFlow<Boolean> = _appLock.asStateFlow()
+    fun setAppLock(on: Boolean) {
+        settings.appLockEnabled = on
+        _appLock.value = on
+    }
+    private val _appLockTimeout = MutableStateFlow(settings.appLockTimeoutSec)
+    val appLockTimeout: StateFlow<Int> = _appLockTimeout.asStateFlow()
+    fun setAppLockTimeout(sec: Int) {
+        settings.appLockTimeoutSec = sec
+        _appLockTimeout.value = sec
+    }
+
     // ---- Budgets ----
 
     /** Spending per category in a list of transactions (own accounts, no transfers or card bills). */

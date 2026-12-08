@@ -2,7 +2,12 @@ package dev.expensetracker
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import dev.expensetracker.security.AppLock
+import dev.expensetracker.ui.LockScreen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -36,7 +41,8 @@ import dev.expensetracker.reminder.BillReminder
 import dev.expensetracker.ui.theme.ExpenseTrackerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MainActivity : ComponentActivity() {
+/** A FragmentActivity so the app lock can show the system fingerprint / screen lock prompt. */
+class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     /** Set when opened from the cash reminder notification. */
     private val openAddCash = MutableStateFlow(false)
@@ -47,6 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleIntent(intent)
+        AppLock.applyRecentsPreview(this, vm.settings.appLockEnabled)
         setContent {
             val themeMode by vm.themeMode.collectAsStateWithLifecycle()
             ExpenseTrackerTheme(themeMode) {
@@ -65,7 +72,19 @@ class MainActivity : ComponentActivity() {
                         openBills.value = false
                     }
                 }
-                AppNav(nav, vm)
+                val locked by AppLock.locked.collectAsStateWithLifecycle()
+                Box(Modifier.fillMaxSize()) {
+                    // While locked the app stays underneath (keeping its place), hidden and not reachable.
+                    Box(if (locked) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                        AppNav(nav, vm)
+                    }
+                    if (locked) {
+                        LockScreen { onError ->
+                            if (!AppLock.canUse(this@MainActivity)) AppLock.unlock()
+                            else AppLock.prompt(this@MainActivity, "Unlock Expense Tracker", onSuccess = AppLock::unlock, onError = onError)
+                        }
+                    }
+                }
             }
         }
     }
@@ -73,6 +92,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLock.onStart(this, vm.settings.appLockEnabled, vm.settings.appLockTimeoutSec)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppLock.onStop(isChangingConfigurations)
     }
 
     override fun onResume() {

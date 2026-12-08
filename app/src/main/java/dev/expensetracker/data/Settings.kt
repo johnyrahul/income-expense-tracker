@@ -192,6 +192,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("bill_reminders_enabled", true)
         set(v) = prefs.edit { putBoolean("bill_reminders_enabled", v) }
 
+    /** Ask for the phone's fingerprint, face or screen lock when opening the app. Off by default. */
+    var appLockEnabled: Boolean
+        get() = prefs.getBoolean("app_lock_enabled", false)
+        set(v) = prefs.edit { putBoolean("app_lock_enabled", v) }
+
+    /** How long the app may stay in the background before it locks again, in seconds. */
+    var appLockTimeoutSec: Int
+        get() = prefs.getInt("app_lock_timeout_sec", 60)
+        set(v) = prefs.edit { putInt("app_lock_timeout_sec", v) }
+
     var reminderEnabled: Boolean
         get() = prefs.getBoolean("reminder_enabled", true)
         set(v) = prefs.edit { putBoolean("reminder_enabled", v) }
