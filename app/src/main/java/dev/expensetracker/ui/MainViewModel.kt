@@ -318,6 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAccountFilter(id: Long?) { _accountFilter.value = id }
 
     fun observe(id: Long) = repo.observe(id)
+    fun observeMatchedEmailText(id: Long) = repo.observeMatchedEmailText(id)
 
     fun setCategory(id: Long, category: String, remember: Boolean) = viewModelScope.launch {
         repo.setCategory(id, category, remember)

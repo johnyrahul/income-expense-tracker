@@ -95,7 +95,13 @@ data class Txn(
  * this records that it was seen, so SMS and Gmail coverage can be compared.
  */
 @Entity(tableName = "source_matches")
-data class SourceMatch(@PrimaryKey val sourceKey: String, val txnId: Long, val source: String)
+data class SourceMatch(
+    @PrimaryKey val sourceKey: String,
+    val txnId: Long,
+    val source: String,
+    /** The matching message's text (an email shown on the transaction in place of its SMS). */
+    @ColumnInfo(defaultValue = "''") val text: String = "",
+)
 
 @Entity(tableName = "deleted_sources")
 data class DeletedSource(@PrimaryKey val sourceKey: String)

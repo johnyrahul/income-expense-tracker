@@ -98,7 +98,8 @@ class GmailImporter(
             // Earlier builds marked a scan done even when email bodies couldn't be read: read the
             // whole window again. Emails already imported are skipped without downloading them.
             // Version 1: read everything again (bodies were skipped). Version 2: re-read only the
-            // emails stored without their body (some bank emails' text wasn't found).
+            // emails stored without their body (some bank emails' text wasn't found). Version 3:
+            // also the emails that matched an SMS transaction, to keep their text for display.
             // Version 3: read everything again once, for alerts earlier parsers skipped (Scapia, ICICI
             // and Amazon Pay emails, Axis alerts whose footer mentions an OTP).
             if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
