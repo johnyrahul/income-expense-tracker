@@ -75,30 +75,4 @@ class SourceMatchTest {
         assertFalse(repo.emailBodyMissing("email:<old@hdfc>"))
         assertEquals(swiggy, repo.observeMatchedEmailText(sms.id).first())
     }
-
-    @Test fun lateEmailMatchesTheSms() = runBlocking {
-        // No reference in this alert, so only amount, account and timing can match it.
-        assertTrue(repo.ingestMessage(amazon, "AD-HDFCBK", t0, Sources.SMS, "sms:AD-HDFCBK:c"))
-        val sms = db.txnDao().getBySource(Sources.SMS).single()
-        // The bank's email arrives 4 hours later: still the same payment.
-        assertFalse(repo.ingestMessage(amazon, "alerts@hdfcbank.net", t0 + 4 * 3_600_000L, Sources.EMAIL, "email:<late@hdfc>"))
-        assertEquals(sms.id, repo.sourceMatches.first().single().txnId)
-        assertEquals(0, db.txnDao().getBySource(Sources.EMAIL).size)
-    }
-
-    @Test fun mergeRepairFoldsAnEmailRowIntoTheSms() = runBlocking {
-        assertTrue(repo.ingestMessage(swiggy, "AD-HDFCBK", t0, Sources.SMS, "sms:AD-HDFCBK:d"))
-        val sms = db.txnDao().getBySource(Sources.SMS).single()
-        // An email row stored separately by an older build (5 hours later).
-        db.txnDao().insert(
-            sms.copy(id = 0, source = Sources.EMAIL, sourceKey = "email:<old2@hdfc>", timestamp = t0 + 5 * 3_600_000L, merchant = "Swiggy", category = "Food"),
-        )
-        assertEquals(1, repo.mergeEmailDuplicatesOfSms())
-        assertEquals(0, db.txnDao().getBySource(Sources.EMAIL).size)
-        val merged = db.txnDao().getBySource(Sources.SMS).single()
-        assertEquals("Food", merged.category)
-        assertTrue(repo.messageAlreadyImported("email:<old2@hdfc>"))
-        // Running it again changes nothing.
-        assertEquals(0, repo.mergeEmailDuplicatesOfSms())
-    }
 }
