@@ -154,4 +154,16 @@ class MonthOverviewTest {
         assertEquals(1, t.movedCount)
         assertEquals(0L, t.spentPaise)
     }
+
+    @Test
+    fun paymentIntoASavingsAccountIsNotSpending() {
+        // Any amount, marked only as a transfer or unknown, from any account.
+        val debit = e(9_000, false, "2026-11-05", Categorizer.OTHER)
+        val credit = e(9_000, true, "2026-11-05", Categorizer.SELF_TRANSFER, savings = true)
+        val shop = e(9_000, false, "2026-11-06", "Shopping")
+        val t = MonthOverview.totals(listOf(debit, credit, shop))
+        assertEquals(9_000_00L, t.investedPaise)
+        assertEquals(9_000_00L, t.spentPaise)
+        assertEquals(1, t.movedCount)
+    }
 }
