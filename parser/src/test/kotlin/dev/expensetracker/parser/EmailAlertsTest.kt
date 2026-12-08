@@ -194,6 +194,20 @@ class EmailAlertsTest {
         assertEquals(643370L, t.balancePaise)
     }
 
+    @Test fun dcbFooterAtmIsNotACashWithdrawal() {
+        val text = (
+            "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your account number " +
+                "***1234 is debited by INR 100.00 on 02-12-2026 07:41:26 PM IST on account of outward fund transfer. Available Bal is INR 6433.7 " +
+                "For clarification please contact DCB Customer Care 022-68997777 Thank you P.S. Track your DCB Account transactions with SMS alerts. " +
+                "It is free! Please remember to update your mobile phone number at the nearest DCB Bank ATM or branch."
+        )
+        val t = parse(text, "alerts@dcb.bank.in")
+        assertEquals(PaymentMode.OTHER, t.mode)
+        assertNull(t.merchant)
+        assertEquals(643370L, t.balancePaise)
+        assertEquals(Categorizer.OTHER, Categorizer.categorize(t, text).category)
+    }
+
     @Test fun dcbTransferEmailNamesThePayee() {
         val t = parse(
             "DCB Bank email alert: Account debit intimation. $dcbPreamble Dear Customer, Thank you for banking with DCB Bank. Your DCB Account " +

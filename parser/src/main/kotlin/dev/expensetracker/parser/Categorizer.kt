@@ -67,7 +67,8 @@ object Categorizer {
     )
 
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
-        val guess = categorizeAll(txn, rawText)
+        // Footers ("update your number at the nearest ATM or branch") aren't about the payment.
+        val guess = categorizeAll(txn, TransactionParser.stripBoilerplate(rawText))
         // Anything paid with a credit card (UPI on RuPay included) is spending, never a transfer.
         if (txn.accountKind == AccountKind.CREDIT_CARD && txn.type == TxnType.DEBIT &&
             guess.category in setOf(TRANSFERS, SELF_TRANSFER)

@@ -158,21 +158,25 @@ object TransactionParser {
      * or an OTP message.
      */
     private val FOOTER = Regex(
-        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential).*""",
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|\bp\.\s?s\.\s).*""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
+
+    /**
+     * The alert without links, disclaimers, footers and security advice, which hold numbers and
+     * words that look like amounts, directions or modes ("...the nearest ATM or branch").
+     */
+    fun stripBoilerplate(rawText: String): String = rawText
+        .replace(Regex("""https?://\S+"""), " ")
+        .replace(EMAIL_DISCLAIMER, " ")
+        .replace(FOOTER, " ")
+        .replace(SECURITY_ADVICE, " ")
+        .replace(Regex("""\s+"""), " ").trim()
 
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
-        val text = rawText
-            // Links and the boilerplate some banks put before the alert ("...communication received in the
-            // unmonitored email ID") hold numbers and words that look like amounts or directions.
-            .replace(Regex("""https?://\S+"""), " ")
-            .replace(EMAIL_DISCLAIMER, " ")
-            .replace(FOOTER, " ")
-            .replace(SECURITY_ADVICE, " ")
-            .replace(Regex("""\s+"""), " ").trim()
+        val text = stripBoilerplate(rawText)
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null
 
