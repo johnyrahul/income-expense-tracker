@@ -1,6 +1,7 @@
 package dev.expensetracker
 
 import android.app.Application
+import android.util.Log
 import dev.expensetracker.data.AppDatabase
 import dev.expensetracker.data.Settings
 import dev.expensetracker.data.TransactionRepository
@@ -22,15 +23,18 @@ class ExpenseTrackerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // SMS reading was removed; remember when, so the SMS vs Gmail compare screen can say so.
-        // Transactions already imported from SMS are kept.
-        if (settings.smsStoppedAt == 0L) settings.smsStoppedAt = System.currentTimeMillis()
         CashReminder.createChannel(this)
         CashReminder.schedule(this)
         SyncWorker.schedule(this)
         // After parser fixes, re-read the Gmail alerts already imported once.
-        if (settings.emailRepairVersion < EMAIL_REPAIR_VERSION) {
-            appScope.launch {
+        appScope.launch {
+            // Gmail is the only source: SMS transactions become their email's, or go (once).
+            if (!settings.smsDataRemoved) {
+                val deleted = repository.removeSmsData()
+                Log.i("ExpenseTracker", "removed $deleted SMS-only transactions")
+                settings.smsDataRemoved = true
+            }
+            if (settings.emailRepairVersion < EMAIL_REPAIR_VERSION) {
                 repository.repairEmailTransactions()
                 settings.emailRepairVersion = EMAIL_REPAIR_VERSION
             }

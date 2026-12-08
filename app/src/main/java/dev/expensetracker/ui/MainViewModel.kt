@@ -83,23 +83,6 @@ data class Overview(
     fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
 }
 
-/** How one month's transactions compare between SMS (imported before) and Gmail. */
-data class SourceCompare(
-    val month: YearMonth,
-    val groups: Map<CompareGroup, List<TxnWithAccount>> = CompareGroup.entries.associateWith { emptyList() },
-    val byAccount: List<AccountCompare> = emptyList(),
-) {
-    fun list(group: CompareGroup) = groups[group].orEmpty()
-}
-
-data class AccountCompare(val name: String, val counts: Map<CompareGroup, Int>)
-
-enum class CompareGroup(val title: String) {
-    BOTH("In both"),
-    SMS_ONLY("Only in SMS"),
-    GMAIL_ONLY("Only in Gmail"),
-}
-
 /** The transaction lists that the overview cards open. */
 enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
     INCOME("Income", setOf(Bucket.INCOME)),
@@ -206,38 +189,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = current,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
-
-    /**
-     * SMS vs Gmail for the selected month. A transaction is "in both" when it was imported from
-     * one and the other reported the same payment (recorded as a match); manual and CSV entries
-     * are left out.
-     */
-    val sourceCompare: StateFlow<SourceCompare> = combine(
-        _month.flatMapLatest { m -> repo.month(m) },
-        _month,
-        repo.sourceMatches,
-    ) { list, m, matches ->
-        val seenBy = matches.groupBy({ it.txnId }, { it.source })
-        val rows = list.filter {
-            it.account?.ownership != Ownership.NOT_MINE && it.txn.source in setOf(Sources.SMS, Sources.EMAIL)
-        }
-        fun groupOf(t: TxnWithAccount): CompareGroup {
-            val other = if (t.txn.source == Sources.SMS) Sources.EMAIL else Sources.SMS
-            return when {
-                seenBy[t.txn.id].orEmpty().contains(other) -> CompareGroup.BOTH
-                t.txn.source == Sources.SMS -> CompareGroup.SMS_ONLY
-                else -> CompareGroup.GMAIL_ONLY
-            }
-        }
-        val grouped = rows.groupBy(::groupOf)
-        SourceCompare(
-            month = m,
-            groups = CompareGroup.entries.associateWith { g -> grouped[g].orEmpty().sortedByDescending { it.txn.timestamp } },
-            byAccount = rows.groupBy { it.account?.name ?: "No account" }
-                .map { (name, items) -> AccountCompare(name, items.groupingBy(::groupOf).eachCount()) }
-                .sortedBy { it.name },
-        )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, SourceCompare(YearMonth.now()))
 
     private fun TxnWithAccount.toEntry() = OverviewEntry(
         id = txn.id,
