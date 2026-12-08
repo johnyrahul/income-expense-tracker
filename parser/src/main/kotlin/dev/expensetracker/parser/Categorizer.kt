@@ -42,6 +42,8 @@ object Categorizer {
         "Transport" to listOf("uber", "ola", "rapido", "metro", "irctc", "redbus", "fastag", "toll", "parking", "namma yatri", "bmtc", "best bus", "national highways", "nhai"),
         "Bills & Utilities" to listOf("electricity", "bescom", "tneb", "msedcl", "tata power", "adani elec", "airtel", "jio", "vodafone", "bsnl", "broadband", "act fibernet", "recharge", "dth", "tata play", "water bill", "indane", "bharatgas", "hp gas", "postpaid", "bill pay", "billdesk", "bbps",
             "air fiber", "airfiber", "fiber",
+            // Software subscriptions.
+            "anthropic", "openai", "chatgpt", "github", "google one", "google workspace", "microsoft 365", "adobe", "icloud", "dropbox",
             // Bank account charges (user's choice, 2026-12-08).
             "ser chgs", "service charge", "service charges", "aqb", "sms chgs", "sms charges"),
         "Rent" to listOf("rent", "nobroker", "housing.com", "maintenance"),

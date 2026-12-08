@@ -78,4 +78,10 @@ class CategorizerTest {
         assertEquals(Categorizer.PAYMENTS, guess.category)
         assertTrue(guess.confident)
     }
+
+    @Test fun softwareSubscriptionsAreBills() {
+        val text = "Your payment on 08-12-2026 at 02:50 PM using your Bank Visa Credit Card ending in 1234 has been successfully processed. Amount ₹1,000.00 Merchant Anthropic* Claude Sub Not you?"
+        val txn = TransactionParser.parse(text, "cards@bank.example")!!
+        assertEquals("Bills & Utilities", Categorizer.categorize(txn, text).category)
+    }
 }
