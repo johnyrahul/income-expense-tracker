@@ -586,6 +586,44 @@ class TransactionRepository(private val db: AppDatabase) {
         changed
     }
 
+    /**
+     * Converges one payment that was imported twice from two Gmail accounts (e.g. a card holder's
+     * "your add-on made a transaction" and the add-on holder's own alert, imported before such
+     * alerts were matched). The copy the user edited is kept, else the first one imported; the other
+     * becomes a match of it, so later syncs skip that email. A payment reported in only one mailbox
+     * stays as it is. When the user edited both copies differently, both are left for them.
+     * Returns how many copies were merged away.
+     */
+    suspend fun mergeDuplicateEmails(): Int = db.withTransaction {
+        var merged = 0
+        val gone = mutableSetOf<Long>()
+        val window = 30 * 60 * 1000L
+        for (first in txns.getBySource(Sources.EMAIL).sortedBy { it.id }) {
+            if (first.id in gone || first.rawText.isBlank()) continue
+            var keep = txns.get(first.id) ?: continue
+            val twins = txns.findNear(keep.amountPaise, keep.isIncome, keep.timestamp - window, keep.timestamp + window)
+                .filter { it.id != keep.id && it.id !in gone && it.source == Sources.EMAIL && it.rawText.isNotBlank() }
+                .filter { isSamePayment(it, keep.accountId, Sources.EMAIL, keep.sourceKey, keep.rawText) }
+            for (twin in twins.sortedBy { it.id }) {
+                if (keep.userSet && twin.userSet && keep.category != twin.category) continue
+                val (kept, dropped) = if (twin.userSet && !keep.userSet) twin to keep else keep to twin
+                var updated = kept.copy(note = kept.note.ifBlank { dropped.note })
+                if (dropped.merchantSet && !kept.merchantSet) updated = updated.copy(merchant = dropped.merchant, merchantSet = true)
+                if (updated != kept) txns.update(updated)
+                for (m in txns.getMatchesFor(dropped.id)) {
+                    txns.deleteMatch(m.sourceKey)
+                    txns.addMatch(m.copy(txnId = kept.id))
+                }
+                txns.addMatch(SourceMatch(dropped.sourceKey, kept.id, Sources.EMAIL, dropped.rawText))
+                txns.delete(dropped.id)
+                gone += dropped.id
+                merged++
+                keep = updated
+            }
+        }
+        merged
+    }
+
     /** Renames a transaction's payee; later updates and re-scans keep the name. */
     suspend fun renameMerchant(t: Txn, name: String) = txns.update(t.copy(merchant = name.trim(), merchantSet = true))
 

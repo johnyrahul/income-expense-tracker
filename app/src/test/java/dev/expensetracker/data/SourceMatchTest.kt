@@ -93,6 +93,46 @@ class SourceMatchTest {
         assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
     }
 
+    private val holderAlert = "Your add-on made a transaction. Alex made a transaction on their add-on Bank Federal Credit Card on 2026-12-07 10:24:41 " +
+        "Amount ₹320.00 Merchant Acme Stores You can view the complete transaction history anytime on the app."
+    private val addOnAlert = "Your transaction was successful. Your payment on 07-12-2026 at 10:24 AM using your Bank Federal RuPay Credit Card ending in 4321 " +
+        "has been successfully processed. Amount ₹320.00 Merchant Acme Stores Not you?"
+
+    /** What an older build stored: the add-on holder's alert as a second transaction. */
+    private suspend fun storedTwice(): Pair<Txn, Txn> {
+        assertTrue(repo.ingestMessage(holderAlert, "cards@federalbank.co.in", t0, Sources.EMAIL, "email:<h@fed>"))
+        val first = db.txnDao().getBySourceKey("email:<h@fed>")!!
+        val id = db.txnDao().insert(first.copy(id = 0, sourceKey = "email:<o@fed>", rawText = addOnAlert, timestamp = t0 + 5_000))
+        return first to db.txnDao().get(id)!!
+    }
+
+    @Test fun copiesFromTwoMailboxesConvergeToOne() = runBlocking {
+        val (first, second) = storedTwice()
+        // A payment only one mailbox reported stays.
+        val alone = addOnAlert.replace("10:24 AM", "06:10 PM").replace("320.00", "99.00")
+        assertTrue(repo.ingestMessage(alone, "cards@federalbank.co.in", t0 + 3_600_000, Sources.EMAIL, "email:<x@fed>"))
+        assertEquals(3, db.txnDao().getBySource(Sources.EMAIL).size)
+
+        assertEquals(1, repo.mergeDuplicateEmails())
+        val left = db.txnDao().getBySource(Sources.EMAIL)
+        assertEquals(setOf(first.id, left.single { it.sourceKey == "email:<x@fed>" }.id), left.map { it.id }.toSet())
+        // The merged email is remembered, so a sync doesn't add it back, and its text is kept.
+        assertTrue(repo.messageAlreadyImported(second.sourceKey))
+        assertFalse(repo.ingestMessage(addOnAlert, "cards@federalbank.co.in", t0 + 5_000, Sources.EMAIL, second.sourceKey, ignoreRead = true))
+        assertEquals(first.id, db.txnDao().getMatch(second.sourceKey)!!.txnId)
+        // Running it again changes nothing.
+        assertEquals(0, repo.mergeDuplicateEmails())
+        assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
+    @Test fun samePriceAMinuteApartIsNotMerged() = runBlocking {
+        assertTrue(repo.ingestMessage(holderAlert, "cards@federalbank.co.in", t0, Sources.EMAIL, "email:<h@fed>"))
+        val later = addOnAlert.replace("10:24 AM", "10:40 AM")
+        assertTrue(repo.ingestMessage(later, "cards@federalbank.co.in", t0 + 960_000, Sources.EMAIL, "email:<o@fed>"))
+        assertEquals(0, repo.mergeDuplicateEmails())
+        assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
     @Test fun emailStoredAsBlankPaddingIsReadAgain() = runBlocking {
         val subjectOnly = "INR 74765.31 was debited from your A/c no. XX1234.. " + " \r\n".repeat(500)
         assertTrue(repo.ingestMessage(subjectOnly, "alerts@axis.bank.in", t0, Sources.EMAIL, "email:<axis@1>"))

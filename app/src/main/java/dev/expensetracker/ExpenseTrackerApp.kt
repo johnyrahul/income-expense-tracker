@@ -41,6 +41,11 @@ class ExpenseTrackerApp : Application() {
                 repository.repairEmailTransactions()
                 settings.emailRepairVersion = EMAIL_REPAIR_VERSION
             }
+            if (settings.duplicateMergeVersion < DUPLICATE_MERGE_VERSION) {
+                val merged = repository.mergeDuplicateEmails()
+                Log.i("ExpenseTracker", "merged $merged duplicate email transactions")
+                settings.duplicateMergeVersion = DUPLICATE_MERGE_VERSION
+            }
             if (settings.statementRepairVersion < STATEMENT_REPAIR_VERSION) {
                 repository.repairStatements()
                 settings.statementRepairVersion = STATEMENT_REPAIR_VERSION
@@ -51,6 +56,8 @@ class ExpenseTrackerApp : Application() {
     companion object {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
         const val EMAIL_REPAIR_VERSION = 4
+        /** Bump to run [TransactionRepository.mergeDuplicateEmails] once more. */
+        const val DUPLICATE_MERGE_VERSION = 1
         /** Bump to re-read stored card statements once after statement parser fixes. */
         const val STATEMENT_REPAIR_VERSION = 2
     }
