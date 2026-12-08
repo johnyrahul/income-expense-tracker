@@ -298,6 +298,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         intoSavings = account?.isSavings == true,
     )
 
+    // ---- Credit card bills ----
+
+    /** Every card statement with what was paid towards it, newest first. */
+    val cardBills: StateFlow<List<dev.expensetracker.data.CardBill>> = combine(
+        repo.allStatements,
+        repo.observeCardPayments(System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(dev.expensetracker.data.CardBillBuilder.PAYMENT_LOOKBACK_DAYS)),
+        repo.allAccounts,
+    ) { statements, payments, accounts ->
+        dev.expensetracker.data.CardBillBuilder.build(statements, payments, accounts, java.time.LocalDate.now())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The selected month's bills (by due date, or statement date when the due date is unknown). */
+    val monthBills: StateFlow<List<dev.expensetracker.data.CardBill>> = combine(cardBills, _month) { bills, m ->
+        bills.filter { YearMonth.from(it.dueDate ?: it.statementDate) == m }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun setBillPaid(id: Long, paid: Boolean) = viewModelScope.launch { repo.setStatementPaid(id, paid) }
+    fun setBillTotal(id: Long, paise: Long?) = viewModelScope.launch { repo.setStatementTotal(id, paise) }
+
+    private val _billReminders = MutableStateFlow(settings.billRemindersEnabled)
+    val billReminders: StateFlow<Boolean> = _billReminders.asStateFlow()
+    fun setBillReminders(on: Boolean) {
+        settings.billRemindersEnabled = on
+        _billReminders.value = on
+    }
+
     // ---- Budgets ----
 
     /** Spending per category in a list of transactions (own accounts, no transfers or card bills). */

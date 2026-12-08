@@ -7,6 +7,8 @@ import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
 import dev.expensetracker.parser.FundOrder
 import dev.expensetracker.parser.FundOrders
+import dev.expensetracker.parser.StatementParser
+import kotlinx.coroutines.flow.Flow
 import dev.expensetracker.parser.ParsedTransaction
 import dev.expensetracker.parser.TransactionParser
 import dev.expensetracker.parser.TxnType
@@ -18,6 +20,7 @@ import java.time.YearMonth
 class TransactionRepository(private val db: AppDatabase) {
     private val accounts = db.accountDao()
     private val txns = db.txnDao()
+    private val statements = db.statementDao()
     private val rules = db.merchantRuleDao()
     private val budgetDao = db.budgetDao()
 
@@ -484,10 +487,96 @@ class TransactionRepository(private val db: AppDatabase) {
         if (from.id == into.id) return
         db.withTransaction {
             txns.moveAccount(from.id, into.id)
+            statements.moveAccount(from.id, into.id)
             accounts.repointAliases(from.id, into.id)
             accounts.upsertAlias(AccountAlias(from.bank, from.last4, from.kind, into.id))
             accounts.delete(from.id)
         }
+    }
+
+    // ---- Credit card statements (bills) ----
+
+    val allStatements: Flow<List<CardStatement>> = statements.observeAll()
+    fun observeCardPayments(since: Long) = statements.observeCardPayments(Categorizer.CARD_BILL, since)
+    suspend fun getStatements() = statements.getAll()
+    suspend fun getAllAccounts() = accounts.getAll()
+    suspend fun getCardPayments(since: Long) = statements.getCardPayments(Categorizer.CARD_BILL, since)
+    suspend fun getStatement(id: Long) = statements.get(id)
+
+    /**
+     * Records a credit card statement email. Returns true when [text] is one (so it isn't parsed as
+     * a transaction). A second email for the same statement (another Gmail account, or a reminder)
+     * only fills in what the first one lacked.
+     */
+    suspend fun ingestStatement(text: String, sender: String?, timestamp: Long, sourceKey: String): Boolean {
+        val zone = ZoneId.systemDefault()
+        val received = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+        val p = StatementParser.parse(text, sender, received) ?: return false
+        if (statements.getByKey(sourceKey) != null) return true
+        db.withTransaction {
+            val card = cardAccountFor(p.bank, p.cardLast4)
+            if (card?.ownership == Ownership.NOT_MINE) return@withTransaction
+            val statementDay = (p.statementDate ?: received).toEpochDay()
+            val same = statements.getAll().firstOrNull { s ->
+                kotlin.math.abs(s.statementDate - statementDay) <= 3 &&
+                    (if (card != null) s.accountId == card.id else s.bank == p.bank.orEmpty() && s.last4 == p.cardLast4.orEmpty())
+            }
+            if (same != null) {
+                statements.update(
+                    same.copy(
+                        totalDuePaise = same.totalDuePaise ?: p.totalDuePaise,
+                        dueDate = same.dueDate ?: p.dueDate?.toEpochDay(),
+                        rawText = if (same.totalDuePaise == null && p.totalDuePaise != null) text else same.rawText,
+                    ),
+                )
+                return@withTransaction
+            }
+            statements.insert(
+                CardStatement(
+                    sourceKey = sourceKey,
+                    accountId = card?.id,
+                    bank = p.bank.orEmpty(),
+                    last4 = p.cardLast4.orEmpty(),
+                    statementDate = statementDay,
+                    dueDate = p.dueDate?.toEpochDay(),
+                    totalDuePaise = p.totalDuePaise,
+                    rawText = text,
+                ),
+            )
+        }
+        return true
+    }
+
+    /** Whether the email [key] was recorded as a statement, or as a transaction. */
+    suspend fun statementKnown(key: String) = statements.getByKey(key) != null
+    suspend fun isTransaction(key: String) = txns.existsSourceKey(key)
+
+    /** The user's credit card that a statement is for: by its last digits, else the bank's only card. */
+    private suspend fun cardAccountFor(bank: String?, last4: String?): Account? {
+        val kind = AccountKinds.CREDIT_CARD
+        if (!last4.isNullOrBlank()) {
+            if (bank != null) accounts.find(bank, last4, kind)?.let { return it }
+            accounts.findByLast4(last4, kind).singleOrNull()?.let { return it }
+            // ICICI masks to 3 digits in alerts: match the card whose number ends the same way.
+            return accounts.getAll().filter { it.kind == kind && it.last4.length == 3 && last4.endsWith(it.last4) }.singleOrNull()
+        }
+        if (bank == null) return null
+        val cards = accounts.getAll().filter { it.kind == kind && it.bank == bank && it.ownership != Ownership.NOT_MINE }
+        return cards.singleOrNull()
+    }
+
+    /** The user marks a bill paid, or not paid. Kept as theirs: payments found later don't change it. */
+    suspend fun setStatementPaid(id: Long, paid: Boolean) {
+        statements.get(id)?.let { statements.update(it.copy(userPaid = paid)) }
+    }
+
+    /** The amount the user entered for a statement whose email didn't give one (null clears it). */
+    suspend fun setStatementTotal(id: Long, paise: Long?) {
+        statements.get(id)?.let { statements.update(it.copy(userTotalPaise = paise)) }
+    }
+
+    suspend fun markStatementNotified(id: Long, before: Boolean) {
+        statements.get(id)?.let { statements.update(if (before) it.copy(notifiedBefore = true) else it.copy(notifiedDue = true)) }
     }
 
     suspend fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) {

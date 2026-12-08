@@ -21,6 +21,8 @@ ingest alerts@hdfcbank.net "Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON 
 ingest alerts@sbi.co.in "Dear UPI user A/C X4321 debited by 75.0 on date 02Dec26 trf to RAMESH KUMAR Refno 433698765432. If not u? call 1800111109. -SBI"
 ingest alerts@hdfcbank.net "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
 ingest noreply@hdfcbank.com "$SWIGGY"
+# A card statement: becomes a bill, not a transaction.
+ingest Emailstatements.cards@hdfcbank.net "Your HDFC Bank Credit Card Statement for card ending 9876 is ready. Total Amount Due: Rs. 1,499.00 Minimum Amount Due: Rs. 200.00"
 adb logcat -d -s ExpenseTracker:* | grep "debug ingest" || true
 
 # Dump the UI tree fresh; a failed dump must not leave the previous screen's file behind.
@@ -133,6 +135,13 @@ open_screen "tabCategories" "categoriesTotal"; shot 3d-categories; alive "catego
 open_screen "categoryRow0" "categoryChip"
 shot 3f-category-txns; alive "category transactions"
 open_screen "tabOverview" "cardSpent"
+# Card bills: the Overview line opens the list; a bill opens its details.
+open_screen "cardBillsLine" "cardBillsList"; shot 3g-card-bills; alive "card bills"
+open_screen "HDFC Card ••9876" "Mark as paid"; shot 3h-bill; alive "bill details"
+tap_desc "Mark as paid" || true
+adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for "cardSpent"
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi
 # The review banner opens the Needs review chip; from there, the review queue and a transaction.

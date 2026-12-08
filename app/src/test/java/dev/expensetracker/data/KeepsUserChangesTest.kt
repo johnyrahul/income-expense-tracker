@@ -95,6 +95,25 @@ class KeepsUserChangesTest {
         assertEquals("Groceries", manual.single().category)
     }
 
+    /** A bill the user marked paid, or whose amount they entered, stays so when its email is read again. */
+    @Test fun cardBillMarksAreKept() = runBlocking {
+        val t0 = 1_796_000_000_000L
+        val statement = "Axis Bank Credit Card Statement for card no. XX9012. Please find attached your e-statement."
+        assertTrue(repo.ingestStatement(statement, "cc.statements@axisbank.com", t0, "email:<st-1>"))
+        val s = db.statementDao().getAll().single()
+        repo.setStatementPaid(s.id, true)
+        repo.setStatementTotal(s.id, 12_000_00)
+        // The same email again (a rescan), and the same statement from a second Gmail account.
+        assertTrue(repo.ingestStatement(statement, "cc.statements@axisbank.com", t0, "email:<st-1>"))
+        assertTrue(repo.ingestStatement(statement + " Total Amount Due: Rs. 11,000.00", "cc.statements@axisbank.com", t0 + 60_000, "email:<st-2>"))
+        repo.repairEmailTransactions()
+        val after = db.statementDao().getAll().single()
+        assertTrue(after.userPaid)
+        assertEquals(12_000_00L, after.userTotalPaise)
+        assertEquals(12_000_00L, after.total)
+        assertEquals(11_000_00L, after.totalDuePaise)
+    }
+
     @Test fun renamedPayeeSurvivesRepair() = runBlocking {
         importAll()
         val txns = db.txnDao()

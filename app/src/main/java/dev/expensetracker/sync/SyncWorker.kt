@@ -56,6 +56,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } finally {
             updates.cancel()
         }
+        // A new statement may already be close to its due date.
+        runCatching { dev.expensetracker.reminder.BillReminder.check(applicationContext) }
         // A rejected password needs the user; the app shows a banner instead of retrying.
         if (r.error != null && !r.needsSignIn && runAttemptCount < 2) Result.retry() else Result.success()
     }

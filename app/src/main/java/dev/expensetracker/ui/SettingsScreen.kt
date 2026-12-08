@@ -116,6 +116,25 @@ fun SettingsScreen(
             OutlinedButton(onClick = onBudget, modifier = Modifier.testTag("openBudgets")) { Text("Budgets") }
 
             HorizontalDivider()
+            Section("Card bill reminders")
+            val billReminders by vm.billReminders.collectAsStateWithLifecycle()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Remind me 3 days before a card bill is due, and on the due day, if it isn't paid yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = billReminders,
+                    onCheckedChange = {
+                        vm.setBillReminders(it)
+                        if (it && Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    modifier = Modifier.testTag("billReminders"),
+                )
+            }
+
+            HorizontalDivider()
             Section("Daily cash reminder")
             ReminderSection(vm) {
                 if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)

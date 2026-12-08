@@ -27,6 +27,11 @@ class DebugIngestReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val key = "debug:$source:${sender.orEmpty()}:${text.hashCode()}"
+                // A card statement email becomes a bill, as in a Gmail sync.
+                if (source == Sources.EMAIL && app.repository.ingestStatement(text, sender, System.currentTimeMillis(), key)) {
+                    Log.i("ExpenseTracker", "debug ingest ($source from $sender): statement")
+                    return@launch
+                }
                 val added = app.repository.ingestMessage(text, sender, System.currentTimeMillis(), source, key)
                 Log.i("ExpenseTracker", "debug ingest ($source from $sender): added=$added")
             } finally {
