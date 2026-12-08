@@ -376,8 +376,8 @@ class GmailImporter(
             .trim()
 
         /**
-         * The readable text of an email. Takes the richer of the plain-text and HTML versions (some
-         * banks send an empty plain-text part next to the real HTML one), and reads a part's raw
+         * The readable text of an email. Takes the longer of the plain-text and HTML versions (some
+         * banks send an empty or stale plain-text part next to the real HTML one), and reads a part's raw
          * bytes when JavaMail can't decode it as a String (unusual charsets).
          */
         internal fun extractText(part: Part): String = when {
@@ -385,11 +385,10 @@ class GmailImporter(
             part.isMimeType("text/html") -> htmlToText(partText(part))
             part.isMimeType("multipart/alternative") -> {
                 val mp = part.content as Multipart
-                val texts = (0 until mp.count).map { extractText(mp.getBodyPart(it)) }
-                // Prefer plain text when it says as much as the HTML; otherwise the longer one.
-                val plain = (0 until mp.count).firstOrNull { mp.getBodyPart(it).isMimeType("text/plain") }?.let { texts[it] }.orEmpty()
-                val best = texts.maxByOrNull { it.length }.orEmpty()
-                if (plain.isNotBlank() && plain.length * 2 >= best.length) plain else best
+                // The longer version (plain text on a tie). A short plain-text part can be a stale
+                // template: Amazon Pay's says "has failed" while its HTML (what Gmail shows) says
+                // "is successful". Checked on 523 alert emails: no other result changed.
+                (0 until mp.count).map { extractText(mp.getBodyPart(it)) }.maxByOrNull { it.length }.orEmpty()
             }
             part.isMimeType("multipart/*") -> {
                 val mp = part.content as Multipart
