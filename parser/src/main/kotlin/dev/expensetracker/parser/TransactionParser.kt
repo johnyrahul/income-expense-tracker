@@ -43,7 +43,7 @@ object TransactionParser {
 
     // Verb forms only, so "credit card" / "debit card" don't count as a direction.
     private val DEBIT_WORDS = Regex(
-        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of)\b""",
+        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of|made a transaction|your payment on .{0,40}? using your|used for a transaction of)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_WORDS = Regex(
@@ -109,6 +109,8 @@ object TransactionParser {
     // "Transferred to Mrs. ANITA KUMAR": the title is not the name.
     private const val TITLE = """(?:(?:mrs?|ms|miss|dr|shri|smt|kum)\.?\s+)?"""
     private val DEBIT_PAYEE = listOf(
+        // Scapia: "... Amount ₹150.00 Merchant Nair Store You can view ..." / "... Merchant Swiggy Not you?".
+        Regex("""\bamount\s*(?:rs\.?|inr|₹)\s*[\d,.]+\s+merchant\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+(?:you can view|not you)\b""", RegexOption.IGNORE_CASE),
         // RuPay card on UPI: "spent on YES BANK Card X1662 @UPI_C M MEDICALS 27-07-2026 05:23:50 pm".
         Regex("""@upi_([A-Za-z0-9][A-Za-z0-9&' .\-]{1,50}?)\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}""", RegexOption.IGNORE_CASE),
         // "ACH-DR-BD-BSE Limited-TXVN": payee, then a short reference code.
@@ -127,7 +129,7 @@ object TransactionParser {
         Regex(""";\s*([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+debited""", RegexOption.IGNORE_CASE),
     )
     private val NOT_A_NAME = Regex(
-        """^(inform you\b.*|check your\b.*|your\b.*|their\b.*|avoid\b.*|by clicking\b.*|mrs?|ms|miss|customer|your|ur|the|a/?c|acct|account|card|bank|rs\.?|inr|upi|vpa|neft|imps|rtgs|you|xx\w*|\d+|.*\b(a/?c|acct|account)\b.*|(net ?banking|mobile ?banking|debit card|credit card).*)$""",
+        """^(upi/.*|inform you\b.*|check your\b.*|your\b.*|their\b.*|avoid\b.*|by clicking\b.*|mrs?|ms|miss|customer|your|ur|the|a/?c|acct|account|card|bank|rs\.?|inr|upi|vpa|neft|imps|rtgs|you|xx\w*|\d+|.*\b(a/?c|acct|account)\b.*|(net ?banking|mobile ?banking|debit card|credit card).*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -135,7 +137,7 @@ object TransactionParser {
      * @param sender SMS sender id (e.g. "VM-HDFCBK") or email From address, used to identify the bank.
      */
     /** Payment apps (CRED) repeat what the bank and the card already reported. */
-    private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
+    private val PAYMENT_APP_SENDER = Regex("""(?:^|-)(cred\w*)(?:-|$)|@cred\.club$""", RegexOption.IGNORE_CASE)
 
     /** Senders that never report the user's own money moving (EPFO passbook updates). */
     private val NON_TRANSACTION_SENDER = Regex("""(?:^|-)(epfo\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
@@ -143,15 +145,99 @@ object TransactionParser {
     /** DCB's email preamble, which comes before the alert itself. */
     private val EMAIL_DISCLAIMER = Regex("""email disclaimer, please note!.*?without prior information\.?""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
+    /**
+     * Footers such as "Please do not share your ... Card number/CVV/OTP with anyone": the word OTP
+     * there would get a real alert ignored as an OTP message.
+     */
+    private val SECURITY_ADVICE = Regex(
+        """\b(?:please\s+)?(?:do\s+not|don'?t|never)\s+(?:share|disclose|reveal)\b[^.]{0,200}""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * An email's footer, from its usual first line to the end. Its "Internet Banking",
+     * "Credit/Debit Card" and "CVV/OTP" would otherwise pass for the payment's mode, account kind
+     * or an OTP message.
+     */
+    private val FOOTER = Regex(
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\bp\.\s?s\.\s).*""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    /**
+     * The alert without links, disclaimers, footers and security advice, which hold numbers and
+     * words that look like amounts, directions or modes ("...the nearest ATM or branch").
+     */
+    private val UNICODE_SPACE = Regex("""[\u00a0\u2000-\u200b\u202f\u205f\u3000\ufeff]""")
+
+    fun stripBoilerplate(rawText: String): String = rawText
+        // Unicode spaces (Scapia puts hair spaces around "₹150.00") count as spaces.
+        .replace(UNICODE_SPACE, " ")
+        .replace(Regex("""https?://\S+"""), " ")
+        .replace(EMAIL_DISCLAIMER, " ")
+        .replace(FOOTER, " ")
+        .replace(SECURITY_ADVICE, " ")
+        .replace(Regex("""\s+"""), " ").trim()
+
+    const val AMAZON_PAY = "Amazon Pay"
+    private val AMAZON_PAY_SENDER = Regex("""@amazonpay\.in$""", RegexOption.IGNORE_CASE)
+    private val BILL_PAID = Regex("""\bbill payment of .{1,40}? is successful\b""", RegexOption.IGNORE_CASE)
+    /** "Your payment of ₹ 385.22 to Zomato Limited was successful" / "Your payment to Zomato Limited is Approved. Amount: ₹385.22". */
+    private val PAYMENT_TO = Regex(
+        """\byour payment of\s*(?:rs\.?|inr|₹)\s*$NUM\s+to\s+(.{2,60}?)\s+(?:was|is)\s+(?:successful|approved)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PAID_AMOUNT = Regex("""\bpaid amount\s*(?:rs\.?|inr|₹)\s*$NUM""", RegexOption.IGNORE_CASE)
+    private val PAID_TO = Regex("""\bpaid to\s+(.{2,60}?)\s+payment details\b""", RegexOption.IGNORE_CASE)
+    private val BBPS_REF = Regex("""\bbharat connect reference number\s*([A-Za-z0-9]{6,})""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Amazon Pay's receipts: "Your bill payment of Electricity is successful" (its HTML copy; the
+     * plain-text copy can wrongly say the payment failed) and "Your payment of ₹ 385.22 to Zomato
+     * Limited was successful". Reminders and failures aren't payments.
+     */
+    private fun parseAmazonPayBill(rawText: String): ParsedTransaction? {
+        val text = rawText.replace(Regex("""\s+"""), " ")
+        PAYMENT_TO.find(text)?.let { m ->
+            val amount = toPaise(m.groupValues[1])?.takeIf { it > 0 } ?: return null
+            return amazonPayReceipt(amount, m.groupValues[2].trim(), null)
+        }
+        if (!BILL_PAID.containsMatchIn(text)) return null
+        val amount = PAID_AMOUNT.find(text)?.groupValues?.get(1)?.let(::toPaise)?.takeIf { it > 0 } ?: return null
+        return amazonPayReceipt(amount, PAID_TO.find(text)?.groupValues?.get(1)?.trim(), BBPS_REF.find(text)?.groupValues?.get(1))
+    }
+
+    private fun amazonPayReceipt(amount: Long, payee: String?, reference: String?) =
+        ParsedTransaction(
+            amountPaise = amount,
+            type = TxnType.DEBIT,
+            merchant = payee,
+            accountLast4 = null,
+            accountKind = AccountKind.WALLET,
+            bank = AMAZON_PAY,
+            mode = PaymentMode.OTHER,
+            balancePaise = null,
+            reference = reference,
+            isAppReceipt = true,
+        )
+
+    /**
+     * The sender of a stored email whose sender wasn't kept, when only one sender writes like it:
+     * Amazon Pay's and CRED's receipts are read by who sent them (see [parse]).
+     */
+    fun knownSenderOf(rawText: String): String? = when {
+        Regex("""\bamazon pay\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) &&
+            (BILL_PAID.containsMatchIn(rawText) || PAYMENT_TO.containsMatchIn(rawText)) -> "no-reply@amazonpay.in"
+        Regex("""\bcred (protect|coins)\b|\bcredit card payment was successful in [\d.]+ seconds\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(rawText) -> "protect@cred.club"
+        else -> null
+    }
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
-        val text = rawText
-            // Links and the boilerplate some banks put before the alert ("...communication received in the
-            // unmonitored email ID") hold numbers and words that look like amounts or directions.
-            .replace(Regex("""https?://\S+"""), " ")
-            .replace(EMAIL_DISCLAIMER, " ")
-            .replace(Regex("""\s+"""), " ").trim()
+        if (sender != null && AMAZON_PAY_SENDER.containsMatchIn(sender)) return parseAmazonPayBill(rawText)
+        val text = stripBoilerplate(rawText)
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null
 

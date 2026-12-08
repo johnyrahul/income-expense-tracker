@@ -39,6 +39,6 @@ class ExpenseTrackerApp : Application() {
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
-        const val EMAIL_REPAIR_VERSION = 2
+        const val EMAIL_REPAIR_VERSION = 3
     }
 }

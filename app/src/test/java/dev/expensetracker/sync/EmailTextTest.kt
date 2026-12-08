@@ -39,6 +39,15 @@ class EmailTextTest {
         assertEquals("Rs 250 debited at ZOMATO", text(msg))
     }
 
+    @Test fun staleShortPlainPartLosesToTheHtml() {
+        val msg = alternative(
+            "We are sorry that your Electricity bill payment for Rs.220.00 has failed.",
+            "<p>Your bill payment of Electricity is successful.</p><p>Paid to Kerala Electricity</p><p>Paid Amount &#8377;220.00</p><p>Order Id 403-0000000-0000000</p>",
+        )
+        val t = text(msg)
+        assertTrue(t, t.contains("is successful"))
+    }
+
     @Test fun htmlEntitiesAreDecoded() {
         assertEquals("₹ 99 at A&B 'x'", GmailImporter.htmlToText("&#8377; 99 at A&amp;B &#39;x&#x27;"))
     }

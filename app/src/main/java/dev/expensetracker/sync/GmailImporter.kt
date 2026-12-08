@@ -99,7 +99,9 @@ class GmailImporter(
             // whole window again. Emails already imported are skipped without downloading them.
             // Version 1: read everything again (bodies were skipped). Version 2: re-read only the
             // emails stored without their body (some bank emails' text wasn't found).
-            if (settings.emailRescanVersion < 1) repo.forgetReadEmails()
+            // Version 3: read everything again once, for alerts earlier parsers skipped (Scapia, ICICI
+            // and Amazon Pay emails, Axis alerts whose footer mentions an OTP).
+            if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
             settings.lastEmailScan = 0
             settings.emailBodyRefreshPending = true
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
@@ -300,7 +302,9 @@ class GmailImporter(
         }
         // Alert details are near the top; footers often carry promo text that confuses parsing.
         // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
-        val text = "${msg.subject.orEmpty()}. ${body.take(BODY_CHARS)}"
+        // Some plain-text parts (Axis UPI alerts) start with ~1,500 characters of blank lines: squeeze
+        // whitespace first, or the cut keeps none of the alert.
+        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(BODY_CHARS)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
@@ -337,7 +341,7 @@ class GmailImporter(
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
-        private const val EMAIL_RESCAN_VERSION = 2
+        private const val EMAIL_RESCAN_VERSION = 3
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
@@ -374,8 +378,8 @@ class GmailImporter(
             .trim()
 
         /**
-         * The readable text of an email. Takes the richer of the plain-text and HTML versions (some
-         * banks send an empty plain-text part next to the real HTML one), and reads a part's raw
+         * The readable text of an email. Takes the longer of the plain-text and HTML versions (some
+         * banks send an empty or stale plain-text part next to the real HTML one), and reads a part's raw
          * bytes when JavaMail can't decode it as a String (unusual charsets).
          */
         internal fun extractText(part: Part): String = when {
@@ -383,11 +387,10 @@ class GmailImporter(
             part.isMimeType("text/html") -> htmlToText(partText(part))
             part.isMimeType("multipart/alternative") -> {
                 val mp = part.content as Multipart
-                val texts = (0 until mp.count).map { extractText(mp.getBodyPart(it)) }
-                // Prefer plain text when it says as much as the HTML; otherwise the longer one.
-                val plain = (0 until mp.count).firstOrNull { mp.getBodyPart(it).isMimeType("text/plain") }?.let { texts[it] }.orEmpty()
-                val best = texts.maxByOrNull { it.length }.orEmpty()
-                if (plain.isNotBlank() && plain.length * 2 >= best.length) plain else best
+                // The longer version (plain text on a tie). A short plain-text part can be a stale
+                // template: Amazon Pay's says "has failed" while its HTML (what Gmail shows) says
+                // "is successful". Checked on 523 alert emails: no other result changed.
+                (0 until mp.count).map { extractText(mp.getBodyPart(it)) }.maxByOrNull { it.length }.orEmpty()
             }
             part.isMimeType("multipart/*") -> {
                 val mp = part.content as Multipart
