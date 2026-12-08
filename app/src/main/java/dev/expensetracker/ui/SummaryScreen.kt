@@ -91,7 +91,7 @@ fun SummaryScreen(
                     }
                 },
                 actions = {
-                    if (gmail.email.isNotBlank() && !gmail.needsSignIn) {
+                    if (gmail.canSync) {
                         if (gmail.activity != null) {
                             CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                         } else {
@@ -148,7 +148,7 @@ fun SummaryScreen(
             if (budget.lines.isNotEmpty()) {
                 item { BudgetBanner(budget, onBudget) }
             }
-            if (gmail.needsSignIn && gmail.email.isNotBlank()) {
+            if (gmail.anyNeedsSignIn) {
                 item { SignInBanner(onSettings) }
             }
             if (unreviewedAccounts > 0) {
@@ -444,7 +444,7 @@ private fun CategoryBar(c: CategoryTotal, total: Long) {
 
 /** Under the title: when Gmail was last checked, or that it's being checked now. */
 private fun gmailSyncLine(g: MainViewModel.GmailUi): String? = when {
-    g.email.isBlank() || g.needsSignIn -> null
+    !g.canSync -> null
     g.activity != null -> g.activity
     g.lastCheckAt > 0 -> "Gmail synced ${formatWhen(g.lastCheckAt)}"
     else -> "Gmail not synced yet"
