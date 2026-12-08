@@ -3,6 +3,7 @@ package dev.expensetracker.data
 import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import dev.expensetracker.parser.AccountKind
+import dev.expensetracker.parser.BondPlatformEmails
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
 import dev.expensetracker.parser.FundAllotment
@@ -48,9 +49,9 @@ class TransactionRepository(private val db: AppDatabase) {
     fun months(from: YearMonth, until: YearMonth) = txns.observeBetween(from.startMillis(), until.startMillis())
     fun observe(id: Long) = txns.observe(id)
 
-    suspend fun messageAlreadyImported(sourceKey: String) =
+    suspend fun messageAlreadyImported(sourceKey: String, ignoreRead: Boolean = false) =
         txns.existsSourceKey(sourceKey) || txns.wasDeleted(sourceKey) || txns.wasMatched(sourceKey) ||
-            txns.wasRead(sourceKey)
+            (!ignoreRead && txns.wasRead(sourceKey))
 
     /**
      * An email transaction stored with little more than its subject (earlier builds couldn't read
@@ -78,6 +79,7 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
         if (t.source != Sources.EMAIL || contentLength(text) <= contentLength(t.rawText)) return@withTransaction false
+        if (isPlatformEmail(t.rawText) || isPlatformEmail(text)) return@withTransaction false
         if (t.userSet) {
             // The user's payee and category stay; only the text shown is the email's.
             txns.update(t.copy(rawText = text))
@@ -122,10 +124,14 @@ class TransactionRepository(private val db: AppDatabase) {
      * Parses a bank SMS/email and stores it. Returns true when a new transaction was added.
      * Skips non-transactions, messages seen before, and the same payment reported by both SMS and email.
      */
-    suspend fun ingestMessage(text: String, sender: String?, timestamp: Long, source: String, sourceKey: String): Boolean {
-        if (messageAlreadyImported(sourceKey)) return false
+    suspend fun ingestMessage(
+        text: String, sender: String?, timestamp: Long, source: String, sourceKey: String, ignoreRead: Boolean = false,
+    ): Boolean {
+        if (messageAlreadyImported(sourceKey, ignoreRead)) return false
+        BondPlatformEmails.parsePurchase(text)?.let { return ingestBondPurchase(it, text, timestamp, source, sourceKey) }
+        BondPlatformEmails.parsePayout(text)?.let { return ingestBondPayout(it, text, timestamp, source, sourceKey) }
         FundOrders.parse(text)?.let { nameFundDebit(it, timestamp); return false }
-        FundAllotments.parse(text)?.let { return ingestAllotment(it, text, timestamp, source, sourceKey) }
+        FundAllotments.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.orderId, text, timestamp, source, sourceKey) }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -192,8 +198,11 @@ class TransactionRepository(private val db: AppDatabase) {
      * after the fund instead and nothing is added. Otherwise the email is the transaction, with no
      * account until a bank alert for it arrives (see [allotmentPaidBy]).
      */
-    private suspend fun ingestAllotment(a: FundAllotment, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
+    private suspend fun ingestPlatformPurchase(
+        amountPaise: Long, name: String, orderId: String?, text: String, timestamp: Long, source: String, sourceKey: String,
+    ): Boolean =
         db.withTransaction {
+            val a = FundAllotment(amountPaise, name, orderId, isSip = false)
             val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
                 .filter { it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null }
                 .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
@@ -229,12 +238,68 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long): Txn? =
         txns.findDebitsBetween(FundAllotments.minAllotmentFor(amountPaise), amountPaise, timestamp - DAY, timestamp + 5 * DAY)
-            .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && FundAllotments.isAllotment(it.rawText) }
+            .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && isPlatformPurchase(it.rawText) }
             .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
 
-    /** The fund a bank debit bought, when a units-allocated email was matched to it. */
+    /** The fund or bond a bank debit bought, when a platform's purchase email was matched to it. */
     private suspend fun allottedFund(t: Txn): String? =
-        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull { FundAllotments.parse(it.text)?.fund }
+        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull {
+            FundAllotments.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
+        }
+
+    private fun isPlatformPurchase(text: String) = FundAllotments.isAllotment(text) || BondPlatformEmails.parsePurchase(text) != null
+
+    /** Text of a platform email (fund allotment, bond purchase or payout) rather than a bank alert. */
+    private fun isPlatformEmail(text: String) = FundAllotments.isAllotment(text) || BondPlatformEmails.isBondEmail(text)
+
+    /**
+     * A bond platform purchase (Wint Wealth SIP instalment or completed order). The SIP's payment
+     * email and its settlement email a few days later report the same purchase: the second one is
+     * matched to the first (same bond and amount within 10 days). Otherwise it is recorded like a
+     * fund allotment (see [ingestPlatformPurchase]).
+     */
+    private suspend fun ingestBondPurchase(p: BondPlatformEmails.Purchase, text: String, timestamp: Long, source: String, sourceKey: String): Boolean {
+        val earlier = db.withTransaction {
+            txns.findDebitsBetween(p.amountPaise, p.amountPaise, timestamp - 10 * DAY, timestamp + 10 * DAY)
+                .firstOrNull { t ->
+                    t.sourceKey != sourceKey && (
+                        BondPlatformEmails.parsePurchase(t.rawText)?.product.equals(p.product, ignoreCase = true) ||
+                            txns.getMatchesFor(t.id).any { BondPlatformEmails.parsePurchase(it.text)?.product.equals(p.product, ignoreCase = true) }
+                        )
+                }
+                ?.also { txns.addMatch(SourceMatch(sourceKey, it.id, source, text)) }
+        }
+        if (earlier != null) return false
+        return ingestPlatformPurchase(p.amountPaise, p.product, p.orderId, text, timestamp, source, sourceKey)
+    }
+
+    /**
+     * A bond payout: the interest (after TDS) is income, named after the bond. Principal repaid with
+     * it is the user's own money coming back, recorded as a separate Investments credit (not income).
+     */
+    private suspend fun ingestBondPayout(p: BondPlatformEmails.Payout, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
+        db.withTransaction {
+            fun payout(amount: Long, category: String, key: String) = Txn(
+                amountPaise = amount,
+                isIncome = true,
+                timestamp = timestamp,
+                merchant = p.product,
+                category = category,
+                needsReview = false,
+                accountId = null,
+                mode = PaymentMode.OTHER.name,
+                source = source,
+                sourceKey = key,
+                rawText = text,
+            )
+            val rule = Categorizer.merchantKey(p.product)?.let { rules.get(it)?.category }
+            val id = txns.insert(payout(p.interestPaise, rule ?: Categorizer.INTEREST, sourceKey))
+            val principalKey = "$sourceKey#principal"
+            if (p.principalPaise > 0 && !messageAlreadyImported(principalKey)) {
+                txns.insert(payout(p.principalPaise, MonthOverview.INVESTMENTS, principalKey))
+            }
+            id > 0
+        }
 
     /**
      * Money moved between the user's own accounts is a transfer, not income or spending: marks the
@@ -478,8 +543,8 @@ class TransactionRepository(private val db: AppDatabase) {
         var changed = 0
         for (t in txns.getBySource(Sources.EMAIL)) {
             if (t.rawText.isBlank()) continue
-            // A fund purchase from its units-allocated email isn't a bank alert: nothing to repair.
-            if (FundAllotments.isAllotment(t.rawText)) continue
+            // A fund or bond platform's email isn't a bank alert: nothing to repair.
+            if (isPlatformEmail(t.rawText)) continue
             // The sender isn't stored for emails; the alert text names the bank (or the app).
             val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))
             // The payee as parsed now, unless the user renamed it or a fund order named the fund.

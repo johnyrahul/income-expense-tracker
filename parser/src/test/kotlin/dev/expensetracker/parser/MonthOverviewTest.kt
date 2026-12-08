@@ -49,14 +49,14 @@ class MonthOverviewTest {
         val interest = e(800, true, "2026-11-30", "Interest", savings = true)
         val t = MonthOverview.totals(listOf(debit, credit, interest))
         assertEquals(12_500_00L, t.investedPaise)
-        // Interest isn't income: only salary and dividends are.
-        assertEquals(0L, t.incomePaise)
+        // Interest earned is income; the deposit itself isn't.
+        assertEquals(800_00L, t.incomePaise)
         assertEquals(0L, t.spentPaise)
-        assertEquals(2, t.movedCount)
+        assertEquals(1, t.movedCount)
     }
 
     @Test
-    fun onlySalaryAndDividendsAreIncome() {
+    fun onlySalaryDividendsAndInterestAreIncome() {
         val list = listOf(
             e(50_000, true, "2026-11-01", "Salary"),
             e(1_200, true, "2026-11-05", MonthOverview.DIVIDEND),
@@ -66,9 +66,9 @@ class MonthOverviewTest {
             e(1_000, false, "2026-11-09", "Shopping"),
         )
         val t = MonthOverview.totals(list)
-        assertEquals(51_200_00L, t.incomePaise)
+        assertEquals(51_700_00L, t.incomePaise)
         assertEquals(750_00L, t.spentPaise)
-        assertEquals(2, t.movedCount)
+        assertEquals(1, t.movedCount)
     }
 
     @Test

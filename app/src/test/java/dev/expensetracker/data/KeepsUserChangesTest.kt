@@ -157,4 +157,25 @@ class KeepsUserChangesTest {
         assertEquals("Midcap SIP", after.merchant)
         assertNull("deleted allotment came back", txns.getBySourceKey("email:<groww-2>"))
     }
+
+    @Test fun userChangesToBondPayoutsAreKept() = runBlocking {
+        val payout = "Just Credited: Monthly Interest for Test Bond. Hey Test User, The Monthly Interest for your investment in Test Bond " +
+            "has been credited to your Demat-linked bank account. Total amount credited: ₹825.6 Interest amount (Pre-TDS) ₹917.3"
+        assertTrue(repo.ingestMessage(payout, "transactions@wintwealth.com", t0, Sources.EMAIL, "email:<wint-a>"))
+        val txns = db.txnDao()
+        val t = txns.getBySourceKey("email:<wint-a>")!!
+        assertEquals("Interest", t.category)
+        repo.setCategory(t.id, "Dividend", rememberForMerchant = false)
+        repo.renameMerchant(txns.get(t.id)!!, "Bond coupon")
+        repo.repairEmailTransactions()
+        // The platform pass reads it again even though it was read before.
+        repo.ingestMessage(payout, "transactions@wintwealth.com", t0, Sources.EMAIL, "email:<wint-a>", ignoreRead = true)
+        val after = txns.getBySourceKey("email:<wint-a>")!!
+        assertEquals("Dividend", after.category)
+        assertEquals("Bond coupon", after.merchant)
+        assertEquals(1, txns.getBySource(Sources.EMAIL).size)
+        repo.delete(after.id)
+        repo.ingestMessage(payout, "transactions@wintwealth.com", t0, Sources.EMAIL, "email:<wint-a>", ignoreRead = true)
+        assertNull("deleted payout came back", txns.getBySourceKey("email:<wint-a>"))
+    }
 }

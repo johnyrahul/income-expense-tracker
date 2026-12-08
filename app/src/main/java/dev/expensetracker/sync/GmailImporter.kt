@@ -193,6 +193,9 @@ class GmailImporter(
             // Emails read before statements were recorded: read once more, for statements only.
             val statementOnly = HashSet<String>()
             val scanStatements = account.statementScanVersion < STATEMENT_SCAN_VERSION
+            // Platform emails read before they were understood: read once more, even though read.
+            val reread = HashSet<String>()
+            val scanPlatforms = account.platformScanVersion < PLATFORM_SCAN_VERSION
             withRetries("search") { withMailbox(address, password) { folder ->
                 show(stage("Looking for bank alert emails…"))
                 pending.clear()
@@ -233,6 +236,23 @@ class GmailImporter(
                     }
                     Log.i(TAG, "statement pass: ${statementOnly.size} past emails to check")
                 }
+                if (scanPlatforms) {
+                    // Bond platform emails (Wint Wealth) were read before they could be parsed.
+                    val platformSince = Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(Settings.INITIAL_LOOKBACK_DAYS))
+                    val candidates = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, platformSince), platformTerm()))
+                    folder.fetch(candidates, FetchProfile().apply {
+                        add(UIDFolder.FetchProfileItem.UID)
+                        add("Message-ID")
+                    })
+                    val queued = pending.map { it.second }.toHashSet()
+                    for (msg in candidates) {
+                        val key = "email:" + messageKey(msg, folder)
+                        if (key in queued || repo.messageAlreadyImported(key, ignoreRead = true)) continue
+                        pending += uids.getUID(msg) to key
+                        reread += key
+                    }
+                    Log.i(TAG, "platform pass: ${reread.size} past emails to check")
+                }
             } }
             account.needsSignIn = false
             Log.i(TAG, "found $scanned alert emails, ${pending.size} new")
@@ -257,7 +277,7 @@ class GmailImporter(
                             for ((i, msg) in msgs.withIndex()) {
                                 show(stage("Reading emails"), next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
-                                if (ingest(msg, key, refresh = key in refresh, statementOnly = key in statementOnly)) added++
+                                if (ingest(msg, key, refresh = key in refresh, statementOnly = key in statementOnly, reread = key in reread)) added++
                             }
                             next += batch.size
                         }
@@ -274,6 +294,7 @@ class GmailImporter(
             // Only a complete pass moves the window on, so nothing is skipped for good.
             account.lastScan = startedAt
             if (scanStatements) account.statementScanVersion = STATEMENT_SCAN_VERSION
+            if (scanPlatforms) account.platformScanVersion = PLATFORM_SCAN_VERSION
             if (refreshBodies) Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
             account.status = "OK, checked $scanned emails"
             Result(added, scanned, null)
@@ -342,6 +363,9 @@ class GmailImporter(
         (SUBJECT_WORDS.map { SubjectTerm(it) } + SENDER_PARTS.map { FromStringTerm(it) }).toTypedArray<SearchTerm>(),
     )
 
+    /** Investment platforms' emails, for the one-time pass over past ones. */
+    private fun platformTerm(): SearchTerm = OrTerm(PLATFORM_SENDERS.map { FromStringTerm(it) }.toTypedArray<SearchTerm>())
+
     /** Card statement emails, for the one-time pass over past ones. */
     private fun statementTerm(): SearchTerm = OrTerm(
         arrayOf<SearchTerm>(SubjectTerm("statement"), SubjectTerm("bill"), SubjectTerm("due")),
@@ -362,7 +386,7 @@ class GmailImporter(
         msg.getHeader("Message-ID")?.firstOrNull()?.trim()
             ?: "uid:${(folder as? UIDFolder)?.getUID(msg)}:${msg.receivedDate?.time}"
 
-    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false, statementOnly: Boolean = false): Boolean {
+    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false, statementOnly: Boolean = false, reread: Boolean = false): Boolean {
         val from = (msg.from?.firstOrNull() as? InternetAddress)?.address
         val body = try {
             extractText(msg)
@@ -381,7 +405,9 @@ class GmailImporter(
         // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
         // Some plain-text parts (Axis UPI alerts) start with ~1,500 characters of blank lines: squeeze
         // whitespace first, or the cut keeps none of the alert.
-        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(BODY_CHARS)}"
+        // Platform order emails list the amount after a long table (Wint Wealth): keep more of them.
+        val keep = if (from != null && PLATFORM_SENDERS.any { from.contains(it, ignoreCase = true) }) PLATFORM_BODY_CHARS else BODY_CHARS
+        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(keep)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
@@ -393,7 +419,7 @@ class GmailImporter(
             repo.markEmailRead(key)
             return false
         }
-        val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key)
+        val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key, ignoreRead = reread)
         // Read once: a later sync (or one resuming after a dropped connection) skips it.
         repo.markEmailRead(key)
         return added
@@ -420,12 +446,17 @@ class GmailImporter(
         private const val BATCH = 50
         /** Body characters kept for parsing. */
         private const val BODY_CHARS = 1500
+        private const val PLATFORM_BODY_CHARS = 4000
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
         private const val EMAIL_RESCAN_VERSION = 6
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
+        /** Bump to make every account read its past investment platform emails again. */
+        private const val PLATFORM_SCAN_VERSION = 1
+        /** Investment platforms whose emails record purchases and payouts (matched anywhere in From). */
+        private val PLATFORM_SENDERS = listOf("wintwealth")
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
