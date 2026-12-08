@@ -221,6 +221,18 @@ object TransactionParser {
             isAppReceipt = true,
         )
 
+    /**
+     * The sender of a stored email whose sender wasn't kept, when only one sender writes like it:
+     * Amazon Pay's and CRED's receipts are read by who sent them (see [parse]).
+     */
+    fun knownSenderOf(rawText: String): String? = when {
+        Regex("""\bamazon pay\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) &&
+            (BILL_PAID.containsMatchIn(rawText) || PAYMENT_TO.containsMatchIn(rawText)) -> "no-reply@amazonpay.in"
+        Regex("""\bcred (protect|coins)\b|\bcredit card payment was successful in [\d.]+ seconds\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(rawText) -> "protect@cred.club"
+        else -> null
+    }
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null

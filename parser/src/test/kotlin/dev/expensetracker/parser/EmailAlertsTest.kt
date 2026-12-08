@@ -492,4 +492,13 @@ class EmailAlertsTest {
         assertEquals(PaymentMode.CARD, t.mode)
         assertFalse(t.isCardBillPayment)
     }
+
+    @Test fun storedAppReceiptsAreReadAsTheirSender() {
+        val amazon = "Your payment of ₹ 385.22 to Zomato Limited was successful. Hi Customer, Your payment to Zomato Limited is Approved. Thank you, Amazon Pay"
+        assertEquals("no-reply@amazonpay.in", TransactionParser.knownSenderOf(amazon))
+        assertTrue(TransactionParser.parse(amazon, TransactionParser.knownSenderOf(amazon))!!.isAppReceipt)
+        val cred = "your credit card bill payment was successful. Your credit card payment was successful in 5.8 seconds YES Bank •••• 1234 amount paid ₹74,790.31"
+        assertNull(TransactionParser.parse(cred, TransactionParser.knownSenderOf(cred)))
+        assertNull(TransactionParser.knownSenderOf("Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26"))
+    }
 }

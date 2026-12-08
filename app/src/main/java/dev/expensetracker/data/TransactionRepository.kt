@@ -356,8 +356,8 @@ class TransactionRepository(private val db: AppDatabase) {
         var changed = 0
         for (t in txns.getBySource(Sources.EMAIL)) {
             if (t.userSet || t.rawText.isBlank()) continue
-            // The sender isn't stored for emails; the alert text names the bank.
-            val p = TransactionParser.parse(t.rawText, null)
+            // The sender isn't stored for emails; the alert text names the bank (or the app).
+            val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))
             if (p == null) { txns.delete(t.id); changed++; continue }
             val current = t.accountId?.let { accounts.get(it) }
             // Move it only when the email clearly names another account (e.g. a card's last digits
