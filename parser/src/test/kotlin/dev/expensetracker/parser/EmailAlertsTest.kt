@@ -345,4 +345,34 @@ class EmailAlertsTest {
         assertEquals(Categorizer.LOCAL_SHOP, big.category)
         assertFalse(big.confident)
     }
+
+    // --- Footers ------------------------------------------------------------------------------------
+
+    private val axisFooter = " ****This is a system generated communication and does not require signature. **** E001001828_07_2023 " +
+        "Reach us at: Chat Web Support Mobile App Internet Banking WhatsApp Branch Locator Copyright Axis Bank Ltd. All rights reserved. " +
+        "Please do not share your Internet Banking details, such as user ID/password or your Credit/Debit Card number/CVV/OTP with anyone, " +
+        "either over phone or through email."
+
+    @Test fun axisAchAlertWithSecurityFooterIsNotTakenForAnOtp() {
+        val text = "Debit transaction alert for Axis Bank A/c. 01-12-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your " +
+            "A/c no. XX1234 has been debited with INR 10000.00 on 01-12-2026 06:57:55 IST by ACH-DR-BD-BSE Limited-TXVN. Regards, Axis Bank Ltd." + axisFooter
+        val t = parse(text, "alerts@axis.bank.in")
+        assertEquals(10_000_00L, t.amountPaise)
+        assertEquals(AccountKind.BANK, t.accountKind)
+        assertEquals(PaymentMode.OTHER, t.mode)
+        assertEquals("Investments", Categorizer.categorize(t, text).category)
+    }
+
+    @Test fun axisUpiSummaryFooterDoesNotMakeItACardSpend() {
+        val text = "INR 1653.00 was debited from your A/c no. XX1234.. 01-12-2026 Dear Customer, Here's the summary of your transaction: " +
+            "Amount Debited: INR 1653.00 Account Number: XX1234 Date & Time: 01-12-26, 16:50:55 IST Transaction Info: UPI/P2M/917400000000/SOME MERCHANT " +
+            "If this transaction was not initiated by you: To block UPI: SMS BLOCKUPI <Customer ID> to +919951860002 from your registered mobile number. " +
+            "Always open to help you. Regards, Axis Bank Ltd." + axisFooter
+        val t = parse(text, "alerts@axis.bank.in")
+        assertEquals(1653_00L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(AccountKind.BANK, t.accountKind)
+        assertEquals(PaymentMode.UPI, t.mode)
+        assertEquals("1234", t.accountLast4)
+    }
 }

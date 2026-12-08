@@ -143,6 +143,25 @@ object TransactionParser {
     /** DCB's email preamble, which comes before the alert itself. */
     private val EMAIL_DISCLAIMER = Regex("""email disclaimer, please note!.*?without prior information\.?""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
+    /**
+     * Footers such as "Please do not share your ... Card number/CVV/OTP with anyone": the word OTP
+     * there would get a real alert ignored as an OTP message.
+     */
+    private val SECURITY_ADVICE = Regex(
+        """\b(?:please\s+)?(?:do\s+not|don'?t|never)\s+(?:share|disclose|reveal)\b[^.]{0,200}""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * An email's footer, from its usual first line to the end. Its "Internet Banking",
+     * "Credit/Debit Card" and "CVV/OTP" would otherwise pass for the payment's mode, account kind
+     * or an OTP message.
+     */
+    private val FOOTER = Regex(
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential).*""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
@@ -151,6 +170,8 @@ object TransactionParser {
             // unmonitored email ID") hold numbers and words that look like amounts or directions.
             .replace(Regex("""https?://\S+"""), " ")
             .replace(EMAIL_DISCLAIMER, " ")
+            .replace(FOOTER, " ")
+            .replace(SECURITY_ADVICE, " ")
             .replace(Regex("""\s+"""), " ").trim()
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null

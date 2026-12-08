@@ -300,7 +300,9 @@ class GmailImporter(
         }
         // Alert details are near the top; footers often carry promo text that confuses parsing.
         // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
-        val text = "${msg.subject.orEmpty()}. ${body.take(BODY_CHARS)}"
+        // Some plain-text parts (Axis UPI alerts) start with ~1,500 characters of blank lines: squeeze
+        // whitespace first, or the cut keeps none of the alert.
+        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(BODY_CHARS)}"
         val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
