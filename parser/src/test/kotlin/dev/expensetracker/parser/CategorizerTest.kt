@@ -69,4 +69,13 @@ class CategorizerTest {
         // Without UPI in the alert it could be a cut-short business name: asked once.
         assertFalse(guess.confident)
     }
+
+    @Test fun aCardSpendThroughCredIsAPayment() {
+        val text = "INR 190 spent on credit card no. XX1234. Here's the summary of your Axis Bank Credit Card Transaction: " +
+            "Transaction Amount: INR 190 Merchant Name: DREAMPLUG T Axis Bank Credit Card No. XX1234 Date & Time: 07-12-2026, 21:54:24 IST"
+        val txn = TransactionParser.parse(text, "alerts@axis.bank.in")!!
+        val guess = Categorizer.categorize(txn, text)
+        assertEquals(Categorizer.PAYMENTS, guess.category)
+        assertTrue(guess.confident)
+    }
 }

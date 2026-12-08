@@ -12,6 +12,8 @@ object Categorizer {
     const val TRANSFERS = "Transfers"
     const val LOCAL_SHOP = "Local Shop"
     const val SERVICES = "Services"
+    /** Spends paid through a payment app (CRED's "Dreamplug") whose purpose the alert doesn't say. */
+    const val PAYMENTS = "Payments"
     /** Money lent to someone, or paid back by them: it comes back, so it isn't spending or income. */
     const val LENDING = "Lending"
 
@@ -22,7 +24,7 @@ object Categorizer {
         "Food & Dining", "Groceries", "Shopping", "Transport", "Fuel", "Bills & Utilities",
         "Rent", "Entertainment", "Health", "Travel", "Education", "EMI & Loans",
         "Investments", "Insurance", "Cash Withdrawal", "Personal Care", "Gifts & Donations",
-        LOCAL_SHOP, SERVICES,
+        LOCAL_SHOP, SERVICES, PAYMENTS,
         TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
     val INCOME_CATEGORIES = listOf(
@@ -53,6 +55,7 @@ object Categorizer {
             // LIC policies are savings plans, so the premium is an investment (user's choice, 2026-12-08).
             "lic of india", "life insurance corporation"),
         "Insurance" to listOf("insurance", "policybazaar", "hdfc life", "icici pru", "star health", "acko"),
+        PAYMENTS to listOf("dreamplug"),
         "Personal Care" to listOf("salon", "urban company", "urbanclap", "spa"),
         "Cash Withdrawal" to listOf("atm", "cash withdrawal", "withdrawn"),
     )
