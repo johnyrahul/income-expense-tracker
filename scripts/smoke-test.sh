@@ -117,6 +117,8 @@ wait_for "Spending by category"
 open_screen "add" "Add transaction"; shot 3-add; alive "add"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "Spending by category"
+open_screen "tabCardBills" "cardBillsTotal"; shot 3d-card-bills; alive "card bills tab"
+open_screen "tabExpenses" "Spending by category"
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi
 # Open the review queue if the banner is there, then a transaction.
