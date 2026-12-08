@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import dev.expensetracker.parser.AccountKind
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
+import dev.expensetracker.parser.FundOrder
+import dev.expensetracker.parser.FundOrders
 import dev.expensetracker.parser.ParsedTransaction
 import dev.expensetracker.parser.TransactionParser
 import dev.expensetracker.parser.TxnType
@@ -89,6 +91,7 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     suspend fun ingestMessage(text: String, sender: String?, timestamp: Long, source: String, sourceKey: String): Boolean {
         if (messageAlreadyImported(sourceKey)) return false
+        FundOrders.parse(text)?.let { nameFundDebit(it, timestamp); return false }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -122,6 +125,18 @@ class TransactionRepository(private val db: AppDatabase) {
             if (id > 0) txns.get(id)?.let { linkSelfTransfer(it) }
             id > 0
         }
+    }
+
+    /**
+     * A broker's order confirmation names the fund that a bank's SIP debit bought: puts that name
+     * on the earliest same-amount Investments debit of the 3 days before that isn't named yet.
+     * Several same-amount SIPs on one day get the names in the order the confirmations came.
+     */
+    private suspend fun nameFundDebit(order: FundOrder, timestamp: Long) {
+        val debit = txns.findNear(order.amountPaise, false, timestamp - 3 * DAY, timestamp + HOUR)
+            .filter { it.category == "Investments" && !it.userSet && !FundOrders.namesAFund(it.merchant) }
+            .minByOrNull { it.timestamp } ?: return
+        txns.update(debit.copy(merchant = order.fund))
     }
 
     /**
@@ -493,6 +508,7 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val SHORT_EMAIL_TEXT = 200
 
         private const val DAY = 24 * 60 * 60 * 1000L
+        private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
         private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
