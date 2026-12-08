@@ -134,4 +134,27 @@ class KeepsUserChangesTest {
         assertEquals("SWIGGY", after.merchant)
         assertEquals("Shopping", after.category)
     }
+
+    private val growwSip = "SIP: Units allocated. Hello Test User, It’s done! Mutual fund units have been allocated to your portfolio. " +
+        "SCHEME NAME PGIM INDIA MIDCAP OPPORTUNITIES FUND - DIRECT PLAN - GROWTH SIP AMOUNT ₹4,999.75 UNITS ALLOCATED 63.248 ORDER ID GME0001TESTA"
+    private val growwSip2 = growwSip.replace("PGIM INDIA MIDCAP OPPORTUNITIES FUND", "MAHINDRA MANULIFE FLEXI CAP YOJANA").replace("TESTA", "TESTB")
+
+    @Test fun userChangesToAnAllotmentAreKept() = runBlocking {
+        repo.ingestMessage(growwSip, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
+        repo.ingestMessage(growwSip2, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")
+        val txns = db.txnDao()
+        val a = txns.getBySourceKey("email:<groww-1>")!!
+        val b = txns.getBySourceKey("email:<groww-2>")!!
+        repo.setCategory(a.id, "Self Transfer", rememberForMerchant = false)
+        repo.renameMerchant(txns.get(a.id)!!, "Midcap SIP")
+        repo.delete(b.id)
+        // An update: repair, then the whole window is read again.
+        repo.repairEmailTransactions()
+        repo.ingestMessage(growwSip, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
+        repo.ingestMessage(growwSip2, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")
+        val after = txns.getBySourceKey("email:<groww-1>")!!
+        assertEquals("Self Transfer", after.category)
+        assertEquals("Midcap SIP", after.merchant)
+        assertNull("deleted allotment came back", txns.getBySourceKey("email:<groww-2>"))
+    }
 }

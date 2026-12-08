@@ -88,23 +88,4 @@ class FundAllotmentImportTest {
         assertTrue(repo.ingestMessage(bankDebit("222222222222"), "AD-HDFCBK", t0 + 60_000, Sources.EMAIL, "email:<bank-2>"))
         assertEquals(2, investments().size)
     }
-
-    @Test fun userChangesToAnAllotmentAreKept() = runBlocking {
-        repo.ingestMessage(pgim, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
-        repo.ingestMessage(flexi, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")
-        val txns = db.txnDao()
-        val a = txns.getBySourceKey("email:<groww-1>")!!
-        val b = txns.getBySourceKey("email:<groww-2>")!!
-        repo.setCategory(a.id, "Self Transfer", rememberForMerchant = false)
-        repo.renameMerchant(txns.get(a.id)!!, "Midcap SIP")
-        repo.delete(b.id)
-        // An update: repair, then the whole window is read again.
-        repo.repairEmailTransactions()
-        repo.ingestMessage(pgim, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
-        repo.ingestMessage(flexi, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")
-        val after = txns.getBySourceKey("email:<groww-1>")!!
-        assertEquals("Self Transfer", after.category)
-        assertEquals("Midcap SIP", after.merchant)
-        assertNull("deleted allotment came back", txns.getBySourceKey("email:<groww-2>"))
-    }
 }
