@@ -412,6 +412,40 @@ class TransactionRepository(private val db: AppDatabase) {
             .firstOrNull { c -> p.isAppReceipt != (c.accountId in receiptIds) }
     }
 
+    /**
+     * One-time clean-up: Gmail transactions stored twice for one payment before alerts in two
+     * mailboxes were matched (e.g. a card holder's "your add-on made a transaction" email and the
+     * add-on holder's own alert). Each pair becomes one transaction: the copy whose category the
+     * user set, else the first stored. A renamed payee, a note or an account on the other copy is
+     * carried over. When the user set different categories on both copies, both are left for them.
+     * The removed email is remembered as a match, so it isn't added again. Returns how many
+     * duplicates were removed.
+     */
+    suspend fun mergeDuplicateEmailTransactions(): Int = db.withTransaction {
+        var removed = 0
+        val gone = HashSet<Long>()
+        val window = 30 * 60 * 1000L
+        for (t in txns.getBySource(Sources.EMAIL).sortedBy { it.id }) {
+            if (t.id in gone || t.rawText.isBlank()) continue
+            val twin = txns.findNear(t.amountPaise, t.isIncome, t.timestamp - window, t.timestamp + window)
+                .filter { it.id < t.id && it.id !in gone && it.source == Sources.EMAIL && it.sourceKey != t.sourceKey && it.rawText.isNotBlank() }
+                .firstOrNull { c -> isSamePayment(c, t.accountId, t.source, t.sourceKey, t.rawText) }
+                ?: continue
+            if (twin.userSet && t.userSet && twin.category != t.category) continue
+            val (keep, drop) = if (t.userSet && !twin.userSet) t to twin else twin to t
+            var kept = keep.copy(note = keep.note.ifBlank { drop.note })
+            if (drop.merchantSet && !keep.merchantSet) kept = kept.copy(merchant = drop.merchant, merchantSet = true)
+            if (keep.accountId == null && drop.accountId != null) kept = kept.copy(accountId = drop.accountId, mode = drop.mode)
+            if (kept != keep) txns.update(kept)
+            for (m in txns.getMatchesFor(drop.id)) { txns.deleteMatch(m.sourceKey); txns.addMatch(m.copy(txnId = keep.id)) }
+            txns.delete(drop.id)
+            txns.addMatch(SourceMatch(drop.sourceKey, keep.id, drop.source, drop.rawText))
+            gone += drop.id
+            removed++
+        }
+        removed
+    }
+
     /** Wallets that stand for a bill-pay app's receipts (Amazon Pay). */
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()

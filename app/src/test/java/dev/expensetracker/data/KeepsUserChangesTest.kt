@@ -178,4 +178,45 @@ class KeepsUserChangesTest {
         repo.ingestMessage(payout, "transactions@wintwealth.com", t0, Sources.EMAIL, "email:<wint-a>", ignoreRead = true)
         assertNull("deleted payout came back", txns.getBySourceKey("email:<wint-a>"))
     }
+
+    private val holderAlert = "Your add-on made a transaction. Alex made a transaction on their add-on Bank Federal Credit Card on 2026-12-07 10:24:41 " +
+        "Amount ₹320.00 Merchant Acme Stores You can view the complete transaction history anytime on the app."
+    private val addOnAlert = "Your transaction was successful. Your payment on 07-12-2026 at 10:24 AM using your Bank Federal RuPay Credit Card ending in 4321 " +
+        "has been successfully processed. Amount ₹320.00 Merchant Acme Stores Not you?"
+
+    private suspend fun storedTwice(): Pair<Txn, Txn> {
+        repo.ingestMessage(holderAlert, "cards@federalbank.co.in", t0, Sources.EMAIL, "email:<h@fed>")
+        val first = db.txnDao().getBySourceKey("email:<h@fed>")!!
+        val id = db.txnDao().insert(first.copy(id = 0, sourceKey = "email:<o@fed>", rawText = addOnAlert, timestamp = t0 + 5_000))
+        return first to db.txnDao().get(id)!!
+    }
+
+    @Test fun mergingMailboxCopiesKeepsTheEditedOne() = runBlocking {
+        val (first, second) = storedTwice()
+        repo.setCategory(second.id, "Groceries", rememberForMerchant = false)
+        repo.renameMerchant(first, "Corner shop")
+        assertEquals(1, repo.mergeDuplicateEmailTransactions())
+        val kept = db.txnDao().getBySource(Sources.EMAIL).single()
+        assertEquals(second.id, kept.id)
+        assertEquals("Groceries", kept.category)
+        assertTrue(kept.userSet)
+        assertEquals("Corner shop", kept.merchant)
+    }
+
+    @Test fun copiesEditedDifferentlyAreLeftForTheUser() = runBlocking {
+        val (first, second) = storedTwice()
+        repo.setCategory(first.id, "Groceries", rememberForMerchant = false)
+        repo.setCategory(second.id, "Shopping", rememberForMerchant = false)
+        assertEquals(0, repo.mergeDuplicateEmailTransactions())
+        assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
+    @Test fun deletedCopyStaysDeletedAfterMerge() = runBlocking {
+        val (first, second) = storedTwice()
+        repo.delete(second.id)
+        assertEquals(0, repo.mergeDuplicateEmailTransactions())
+        assertEquals(first.id, db.txnDao().getBySource(Sources.EMAIL).single().id)
+        assertFalse(repo.ingestMessage(addOnAlert, "cards@federalbank.co.in", t0 + 5_000, Sources.EMAIL, second.sourceKey, ignoreRead = true))
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
 }

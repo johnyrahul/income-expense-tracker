@@ -178,6 +178,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("statement_repair_version", 0)
         set(v) = prefs.edit { putInt("statement_repair_version", v) }
 
+    /** Which one-time merge of Gmail transactions stored twice this phone has done (see ExpenseTrackerApp). */
+    var duplicateRepairVersion: Int
+        get() = prefs.getInt("duplicate_repair_version", 0)
+        set(v) = prefs.edit { putInt("duplicate_repair_version", v) }
+
     var smsRepairVersion: Int
         get() = prefs.getInt("sms_repair_version", 0)
         set(v) = prefs.edit { putInt("sms_repair_version", v) }
