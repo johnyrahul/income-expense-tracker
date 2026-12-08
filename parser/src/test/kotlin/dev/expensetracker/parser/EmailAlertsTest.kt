@@ -430,7 +430,8 @@ class EmailAlertsTest {
         assertEquals("Nair Store", t.merchant)
         assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
         assertEquals("Federal", t.bank)
-        assertEquals(CategoryGuess(Categorizer.OTHER, false), Categorizer.categorize(t, text))
+        // "Store" is usually a provision store (user's choice, 2026-12-08), to review.
+        assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(t, text))
     }
 
     @Test fun scapiaPaymentEmailIsACardSpend() {

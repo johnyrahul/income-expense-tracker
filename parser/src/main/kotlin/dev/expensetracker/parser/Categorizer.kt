@@ -12,19 +12,21 @@ object Categorizer {
     const val TRANSFERS = "Transfers"
     const val LOCAL_SHOP = "Local Shop"
     const val SERVICES = "Services"
+    /** Money lent to someone, or paid back by them: it comes back, so it isn't spending or income. */
+    const val LENDING = "Lending"
 
     /** Money moving between the user's own accounts. Shown, but left out of income/expense totals. */
-    val NON_SPEND_CATEGORIES = setOf(CARD_BILL, SELF_TRANSFER)
+    val NON_SPEND_CATEGORIES = setOf(CARD_BILL, SELF_TRANSFER, LENDING)
 
     val EXPENSE_CATEGORIES = listOf(
         "Food & Dining", "Groceries", "Shopping", "Transport", "Fuel", "Bills & Utilities",
         "Rent", "Entertainment", "Health", "Travel", "Education", "EMI & Loans",
         "Investments", "Insurance", "Cash Withdrawal", "Personal Care", "Gifts & Donations",
         LOCAL_SHOP, SERVICES,
-        TRANSFERS, CARD_BILL, SELF_TRANSFER, OTHER,
+        TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
     val INCOME_CATEGORIES = listOf(
-        "Salary", "Refund", "Interest", "Investments", "Business", TRANSFERS, CARD_BILL, SELF_TRANSFER, OTHER,
+        "Salary", "Refund", "Interest", "Investments", "Business", TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
 
     private val EXPENSE_RULES: List<Pair<String, List<String>>> = listOf(
@@ -116,6 +118,8 @@ object Categorizer {
         // A keyword in the merchant name is a strong signal.
         match(rules, merchant)?.let { return CategoryGuess(it, confident = true) }
         if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.ATM) return CategoryGuess("Cash Withdrawal", true)
+        // "NAIR STORE": most often a provision store, but a brand's store ("MOTOROLA STORE") isn't, so ask.
+        if (txn.type == TxnType.DEBIT && STORE.containsMatchIn(merchant)) return CategoryGuess("Groceries", confident = false)
         // A keyword elsewhere in the message: trusted unless the message names a different merchant.
         match(rules, text)?.let {
             // Payroll services (RazorpayX "RZPX") also pay out small refunds: only a large credit is surely salary.
@@ -153,6 +157,7 @@ object Categorizer {
     private const val MIN_SALARY_PAISE = 10_000_00L
     private const val SMALL_SHOP_PAISE = 2_000_00L
 
+    private val STORE = Regex("""(?<![a-z])store(?![a-z])""")
     private val FUND_TRANSFER = Regex("""\b(outward\s+)?fund\s+transfer\b""", RegexOption.IGNORE_CASE)
     private val P2M = Regex("""\bupi/p2m/""", RegexOption.IGNORE_CASE)
     private val BUSINESS_WORD = Regex(
