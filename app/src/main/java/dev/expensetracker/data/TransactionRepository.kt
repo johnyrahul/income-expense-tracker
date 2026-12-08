@@ -52,7 +52,7 @@ class TransactionRepository(private val db: AppDatabase) {
         // An email that matched an SMS transaction, saved before the email's text was kept.
         txns.getMatch(sourceKey)?.let { return it.source == Sources.EMAIL && it.text.isBlank() }
         val t = txns.getBySourceKey(sourceKey) ?: return false
-        return t.source == Sources.EMAIL && !t.userSet && t.rawText.length < SHORT_EMAIL_TEXT
+        return t.source == Sources.EMAIL && t.rawText.length < SHORT_EMAIL_TEXT
     }
 
     /**
@@ -66,7 +66,12 @@ class TransactionRepository(private val db: AppDatabase) {
             return@withTransaction true
         }
         val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
-        if (t.userSet || t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
+        if (t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
+        if (t.userSet) {
+            // The user's payee and category stay; only the text shown is the email's.
+            txns.update(t.copy(rawText = text))
+            return@withTransaction true
+        }
         val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
         if (parsed.amountPaise != t.amountPaise) return@withTransaction false
         val merchant = parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
@@ -315,52 +320,69 @@ class TransactionRepository(private val db: AppDatabase) {
     }
 
     /**
-     * One-time clean-up after the parser fixes: re-reads every stored SMS, re-assigns its account and
-     * direction, drops non-transactions and duplicates, and removes auto-created accounts left empty.
-     * Manual and CSV-imported entries, and accounts the user renamed, are kept.
+     * Gmail is the only source now (Johny, 2026-12-08): removes the transactions imported from SMS.
+     * - An SMS transaction that Gmail also reported becomes that email's transaction, keeping
+     *   everything the user changed (category, note, payee). Its text is the email's when known;
+     *   otherwise the next Gmail sync fills it in.
+     * - One Gmail never reported is deleted. If the user had edited it and an email transaction
+     *   was stored separately for the same payment, the edit moves to that one.
+     * Manual entries, CSV imports, accounts, budgets and payee rules are kept. Returns how many
+     * SMS transactions were deleted.
      */
-    suspend fun repairSmsTransactions(): Int = db.withTransaction {
-        var changed = 0
-        cashAccount()
-        // Accounts themselves are kept (with the user's names, savings and ownership choices);
-        // only the links are rebuilt, and accounts left empty and untouched are removed at the end.
-        txns.clearAccounts(Sources.SMS)
-        val parsed = txns.getBySource(Sources.SMS).map { t ->
-            t to t.rawText.takeIf { it.isNotBlank() }?.let { TransactionParser.parse(it, senderOf(t.sourceKey)) }
-        }
-        // Alerts that name the bank first, so UPI-app alerts can find the account they refer to.
-        val ordered = parsed.filter { it.second?.bank != null } + parsed.filter { it.second?.bank == null }
-        val kept = mutableListOf<Txn>()
-        for ((t, p) in ordered) {
-            if (t.rawText.isBlank()) continue
-            if (p == null || !isFromAccountProvider(p)) { txns.delete(t.id); changed++; continue }
-            val account = accountFor(p)
-            val dup = kept.any { k ->
-                k.amountPaise == p.amountPaise && k.isIncome == (p.type == TxnType.CREDIT) &&
-                    kotlin.math.abs(k.timestamp - t.timestamp) <= 30 * 60 * 1000L &&
-                    isSamePayment(k, account?.id, Sources.SMS, t.sourceKey, t.rawText)
+    suspend fun removeSmsData(): Int = db.withTransaction {
+        var deleted = 0
+        val emails = txns.getBySource(Sources.EMAIL).toMutableList()
+        for (s in txns.getBySource(Sources.SMS)) {
+            val match = txns.getMatchesFor(s.id).firstOrNull { it.source == Sources.EMAIL && !txns.existsSourceKey(it.sourceKey) }
+            if (match != null) {
+                var e = s.copy(source = Sources.EMAIL, sourceKey = match.sourceKey, rawText = match.text.ifBlank { s.rawText })
+                if (!s.userSet && match.text.isNotBlank()) {
+                    TransactionParser.parse(match.text, TransactionParser.knownSenderOf(match.text))
+                        ?.takeIf { it.amountPaise == s.amountPaise }
+                        ?.let { p ->
+                            e = e.copy(merchant = p.merchant?.takeIf { it.isNotBlank() } ?: s.merchant, reference = s.reference.ifBlank { p.reference.orEmpty() })
+                            if (s.needsReview || s.merchant.isBlank()) {
+                                val (category, confident) = categorize(p, match.text)
+                                e = e.copy(category = category, needsReview = !confident)
+                            }
+                        }
+                }
+                txns.deleteMatch(match.sourceKey)
+                txns.update(e)
+                continue
             }
-            if (dup) { txns.delete(t.id); changed++; continue }
-            var updated = t.copy(accountId = account?.id, isIncome = p.type == TxnType.CREDIT, mode = p.mode.name)
-            // Re-guess categories the user hasn't confirmed, and apply new transfer/investment rules.
-            val (category, confident) = categorize(p, t.rawText)
-            val ruleCategory = confident && category in RECHECKED_CATEGORIES
-            // Card spends that an older version paired as transfers are re-guessed too.
-            val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&
-                t.category in setOf(Categorizer.SELF_TRANSFER, Categorizer.TRANSFERS)
-            // Payments to people that an older version filed as Transfers without asking.
-            val unaskedTransfer = t.category == Categorizer.TRANSFERS && !confident
-            if (!t.userSet && (t.needsReview || ruleCategory || cardSpendAsTransfer || unaskedTransfer) && (t.category != Categorizer.SELF_TRANSFER || cardSpendAsTransfer)) {
-                updated = updated.copy(category = category, needsReview = !confident)
+            if (s.userSet || s.note.isNotBlank()) {
+                val twin = emails.filter { c ->
+                    c.amountPaise == s.amountPaise && c.isIncome == s.isIncome && !c.userSet &&
+                        kotlin.math.abs(c.timestamp - s.timestamp) <= 6 * 60 * 60 * 1000L && sameAccount(c.accountId, s.accountId)
+                }.singleOrNull()
+                if (twin != null) {
+                    val carried = twin.copy(
+                        category = if (s.userSet) s.category else twin.category,
+                        needsReview = if (s.userSet) false else twin.needsReview,
+                        userSet = s.userSet,
+                        note = twin.note.ifBlank { s.note },
+                    )
+                    txns.update(carried)
+                    emails.remove(twin)
+                }
             }
-            if (updated != t) { txns.update(updated); changed++ }
-            kept += updated
+            txns.delete(s.id)
+            deleted++
         }
-        for (k in kept) txns.get(k.id)?.let { linkSelfTransfer(it) }
-        for (a in accounts.getEmpty()) {
-            if (a.name == defaultAccountName(a.bank, a.last4, a.kind)) accounts.delete(a.id)
-        }
-        changed
+        txns.deleteMatchesOfMissingTxns()
+        deleted
+    }
+
+    /**
+     * The same account, or the same bank's card/account where one alert didn't give the number
+     * (e.g. Scapia SMS have no card digits, its emails do).
+     */
+    private suspend fun sameAccount(a: Long?, b: Long?): Boolean {
+        if (a == b || a == null || b == null) return true
+        val x = accounts.get(a) ?: return false
+        val y = accounts.get(b) ?: return false
+        return x.bank == y.bank && x.kind == y.kind && (x.last4.isBlank() || y.last4.isBlank())
     }
 
     /**

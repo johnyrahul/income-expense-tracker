@@ -10,10 +10,9 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   and card alert emails over IMAP (read-only, from All Mail, so filtered alerts are found too) when
   you open it and every 2 hours, and parses them on the phone. See [Gmail setup](#gmail-setup).
   OTPs, bill reminders, offers and failed transactions are ignored.
-- **SMS removed, SMS data kept**: earlier versions read bank SMS. That was removed (Gmail alerts are
-  more accurate), but transactions imported from SMS are kept. A Gmail alert for a payment already
-  imported from SMS is matched to it instead of being added twice. **Settings > Compare SMS and Gmail**
-  shows, per month and per account, which transactions are in both, only in SMS, or only in Gmail.
+- **Gmail only**: earlier versions read bank SMS. Gmail is now the only source. On update, the
+  transactions imported from SMS are removed; one that Gmail also reported becomes the email's
+  transaction and keeps your changes (category, note).
 - **Multiple accounts and credit cards**: created automatically from the bank and last digits in each alert.
   Rename them in Settings and filter the summary by account.
 - **Auto-categories with you in the loop**: transactions are categorized by merchant. When the app isn't

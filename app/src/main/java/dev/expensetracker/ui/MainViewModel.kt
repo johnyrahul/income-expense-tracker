@@ -83,23 +83,6 @@ data class Overview(
     fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
 }
 
-/** How one month's transactions compare between SMS (imported before) and Gmail. */
-data class SourceCompare(
-    val month: YearMonth,
-    val groups: Map<CompareGroup, List<TxnWithAccount>> = CompareGroup.entries.associateWith { emptyList() },
-    val byAccount: List<AccountCompare> = emptyList(),
-) {
-    fun list(group: CompareGroup) = groups[group].orEmpty()
-}
-
-data class AccountCompare(val name: String, val counts: Map<CompareGroup, Int>)
-
-enum class CompareGroup(val title: String) {
-    BOTH("In both"),
-    SMS_ONLY("Only in SMS"),
-    GMAIL_ONLY("Only in Gmail"),
-}
-
 /** The transaction lists that the overview cards open. */
 enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
     INCOME("Income", setOf(Bucket.INCOME)),
@@ -206,38 +189,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactions = current,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
-
-    /**
-     * SMS vs Gmail for the selected month. A transaction is "in both" when it was imported from
-     * one and the other reported the same payment (recorded as a match); manual and CSV entries
-     * are left out.
-     */
-    val sourceCompare: StateFlow<SourceCompare> = combine(
-        _month.flatMapLatest { m -> repo.month(m) },
-        _month,
-        repo.sourceMatches,
-    ) { list, m, matches ->
-        val seenBy = matches.groupBy({ it.txnId }, { it.source })
-        val rows = list.filter {
-            it.account?.ownership != Ownership.NOT_MINE && it.txn.source in setOf(Sources.SMS, Sources.EMAIL)
-        }
-        fun groupOf(t: TxnWithAccount): CompareGroup {
-            val other = if (t.txn.source == Sources.SMS) Sources.EMAIL else Sources.SMS
-            return when {
-                seenBy[t.txn.id].orEmpty().contains(other) -> CompareGroup.BOTH
-                t.txn.source == Sources.SMS -> CompareGroup.SMS_ONLY
-                else -> CompareGroup.GMAIL_ONLY
-            }
-        }
-        val grouped = rows.groupBy(::groupOf)
-        SourceCompare(
-            month = m,
-            groups = CompareGroup.entries.associateWith { g -> grouped[g].orEmpty().sortedByDescending { it.txn.timestamp } },
-            byAccount = rows.groupBy { it.account?.name ?: "No account" }
-                .map { (name, items) -> AccountCompare(name, items.groupingBy(::groupOf).eachCount()) }
-                .sortedBy { it.name },
-        )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, SourceCompare(YearMonth.now()))
 
     private fun TxnWithAccount.toEntry() = OverviewEntry(
         id = txn.id,
@@ -413,7 +364,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         /** Emails done and total while a sync is reading them (total 0 when not known). */
         val done: Int = 0,
         val total: Int = 0,
+        /** The account the running sync is reading, or null. */
+        val syncing: String? = null,
+        /** Accounts waiting to be synced. */
+        val queued: Set<String> = emptySet(),
     ) {
+        /** Whether [address] is waiting for a sync that hasn't reached it yet. */
+        fun isQueued(address: String) = address != syncing && address in queued
+
         /** Some account can be synced (connected, password not rejected). */
         val canSync: Boolean get() = accounts.any { !it.needsSignIn }
         /** Gmail rejected some account's saved app password. */
@@ -442,8 +400,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val _gmail = MutableStateFlow(gmailSnapshot())
     /** Gmail status, with the live progress of any running sync (including background ones). */
-    val gmail: StateFlow<GmailUi> = combine(_gmail, GmailImporter.progress) { g, p ->
-        if (p == null) g else g.copy(activity = progressText(p), done = p.done, total = p.total)
+    val gmail: StateFlow<GmailUi> = combine(_gmail, GmailImporter.progress, GmailImporter.queued) { g, p, q ->
+        val withQueue = g.copy(queued = if (p == null) emptySet() else q)
+        if (p == null) withQueue else withQueue.copy(activity = progressText(p), done = p.done, total = p.total, syncing = p.account)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, _gmail.value)
 
     private fun progressText(p: GmailImporter.Progress): String =
@@ -480,8 +439,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         account.needsSignIn = false
         account.clearError()
         connectError = ""
+        refreshGmailState()
         _message.value = "Connected ${account.address}. Fetching bank alerts…"
-        startGmailSync(announce = false)
+        startGmailSync(announce = false, address = account.address)
     }
 
     fun disconnectGmail(address: String) {
@@ -498,6 +458,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun syncGmail() = startGmailSync(announce = true)
 
+    /** Syncs one account now (after the account being read, if a sync is running). */
+    fun syncGmailAccount(address: String) = startGmailSync(announce = true, address = address)
+
     /** Fetches new alerts when the app opens, if Gmail wasn't checked in the last 10 minutes. */
     fun syncGmailIfStale() {
         if (!settings.gmailCanSync) return
@@ -507,8 +470,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var announceSync = false
 
-    private fun startGmailSync(announce: Boolean) {
+    private fun startGmailSync(announce: Boolean, address: String? = null) {
         if (!settings.gmailConnected) return
+        GmailImporter.request(if (address == null) settings.gmailAccounts else listOf(address))
         announceSync = announceSync || announce
         if (GmailImporter.progress.value == null) refreshGmailState("Waiting for the network…")
         SyncWorker.runNow(app)
