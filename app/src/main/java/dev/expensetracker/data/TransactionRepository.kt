@@ -268,6 +268,8 @@ class TransactionRepository(private val db: AppDatabase) {
         txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - window, timestamp + window)
             .firstOrNull { c -> c.sourceKey != sourceKey && isSamePayment(c, accountId, source, sourceKey, text) }
             ?.let { return it }
+        crossSourceMatch(p.amountPaise, p.type == TxnType.CREDIT, p.reference.orEmpty(), accountId, timestamp, source, sourceKey, text)
+            ?.let { return it }
         // A bill-pay app's receipt and the bank or card alert for the same bill: one payment.
         val receiptIds = appReceiptAccountIds()
         return txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - RECEIPT_WINDOW, timestamp + RECEIPT_WINDOW)
@@ -279,16 +281,87 @@ class TransactionRepository(private val db: AppDatabase) {
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
 
-    private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
+    private suspend fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
         // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
         // the times differ, e.g. several same-amount SIP debits a few seconds apart.
         val ownTime = TIME_IN_TEXT.find(text)?.value
         val otherTime = TIME_IN_TEXT.find(c.rawText)?.value
         if (ownTime != null && otherTime != null && ownTime != otherTime) return false
-        val sameAccount = c.accountId == accountId || c.accountId == null || accountId == null
+        val sameAccount = sameAccount(c.accountId, accountId)
         val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
         return sameAccount && otherSender
+    }
+
+    /**
+     * The same account, or the same bank's card/account where one alert didn't give the number
+     * (e.g. Scapia SMS have no card digits, its emails do).
+     */
+    private suspend fun sameAccount(a: Long?, b: Long?): Boolean {
+        if (a == b || a == null || b == null) return true
+        val x = accounts.get(a) ?: return false
+        val y = accounts.get(b) ?: return false
+        return x.bank == y.bank && x.kind == y.kind && (x.last4.isBlank() || y.last4.isBlank())
+    }
+
+    /**
+     * The SMS (or email) for a payment whose other alert came hours later: some banks email well
+     * after the SMS (DCB: ~4 hours). Only one candidate may fit: same amount, direction and
+     * account, the other source, no different reference, not already matched to another alert.
+     */
+    private suspend fun crossSourceMatch(
+        amountPaise: Long, isIncome: Boolean, reference: String, accountId: Long?,
+        timestamp: Long, source: String, sourceKey: String, text: String,
+    ): Txn? {
+        if (source != Sources.EMAIL && source != Sources.SMS) return null
+        val other = if (source == Sources.EMAIL) Sources.SMS else Sources.EMAIL
+        val ownTime = TIME_IN_TEXT.find(text)?.value
+        val candidates = txns.findNear(amountPaise, isIncome, timestamp - CROSS_SOURCE_WINDOW, timestamp + CROSS_SOURCE_WINDOW)
+            .filter { c ->
+                c.sourceKey != sourceKey && c.source == other &&
+                    c.accountId != null && accountId != null && sameAccount(c.accountId, accountId) &&
+                    (reference.isBlank() || c.reference.isBlank() || reference == c.reference) &&
+                    TIME_IN_TEXT.find(c.rawText)?.value.let { it == null || ownTime == null || it == ownTime } &&
+                    !txns.hasMatchFrom(c.id, source)
+            }
+        return candidates.singleOrNull()
+    }
+
+    /**
+     * One-time clean-up: Gmail alerts stored as their own transaction although they are the same
+     * payment as an SMS transaction (the bank emailed hours later, or the SMS had no card number).
+     * The email becomes a match of the SMS transaction (its text shown there) and its own row
+     * goes. Rows the user edited are left alone. Returns how many were merged.
+     */
+    suspend fun mergeEmailDuplicatesOfSms(): Int = db.withTransaction {
+        var merged = 0
+        for (e in txns.getBySource(Sources.EMAIL)) {
+            if (e.userSet) continue
+            val sms = crossSourceMatch(e.amountPaise, e.isIncome, e.reference, e.accountId, e.timestamp, Sources.EMAIL, e.sourceKey, e.rawText)
+                ?: txns.findNear(e.amountPaise, e.isIncome, e.timestamp - 30 * 60 * 1000L, e.timestamp + 30 * 60 * 1000L)
+                    .singleOrNull { c ->
+                        c.source == Sources.SMS && c.accountId != e.accountId && sameAccount(c.accountId, e.accountId) &&
+                            !txns.hasMatchFrom(c.id, Sources.EMAIL)
+                    }
+                ?: continue
+            if (sms.source != Sources.SMS) continue
+            txns.addMatch(SourceMatch(e.sourceKey, sms.id, Sources.EMAIL, e.rawText))
+            // Email alerts take priority (more detail): unless the user set the SMS row's
+            // category, take the email's payee and category.
+            if (!sms.userSet) {
+                txns.update(
+                    sms.copy(
+                        merchant = e.merchant.ifBlank { sms.merchant },
+                        category = e.category,
+                        needsReview = e.needsReview,
+                        reference = sms.reference.ifBlank { e.reference },
+                    ),
+                )
+            }
+            txns.delete(e.id)
+            merged++
+        }
+        merged
     }
 
     /**
@@ -565,6 +638,8 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val DAY = 24 * 60 * 60 * 1000L
         /** How far apart a bill-pay app's receipt and the bank's alert for that bill can be. */
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
+        /** How far apart an SMS and the email for the same payment can be. */
+        private const val CROSS_SOURCE_WINDOW = 6 * 60 * 60 * 1000L
         private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
