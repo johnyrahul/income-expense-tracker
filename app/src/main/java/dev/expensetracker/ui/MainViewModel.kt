@@ -112,7 +112,7 @@ enum class OverviewList(val title: String, val buckets: Set<Bucket>) {
     INCOME("Income", setOf(Bucket.INCOME)),
     SPENT("Spent", setOf(Bucket.SPENT, Bucket.REFUND)),
     INVESTED("Invested", setOf(Bucket.INVESTED)),
-    MOVED("Self transfers & lending", setOf(Bucket.MOVED)),
+    MOVED("Transfers, lending & other money in", setOf(Bucket.MOVED)),
     CARD_BILLS("Card bills paid", setOf(Bucket.CARD_BILL)),
 }
 
@@ -398,6 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveNote(txn: Txn, note: String) = viewModelScope.launch { repo.update(txn.copy(note = note)) }
+    fun renameMerchant(txn: Txn, name: String) = viewModelScope.launch { repo.renameMerchant(txn, name) }
     fun delete(id: Long) = viewModelScope.launch { repo.delete(id) }
     fun renameAccount(account: Account, name: String) = viewModelScope.launch { repo.renameAccount(account, name) }
 

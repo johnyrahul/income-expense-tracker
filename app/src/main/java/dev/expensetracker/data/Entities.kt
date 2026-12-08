@@ -86,6 +86,8 @@ data class Txn(
      * Updates, repairs and re-scans never change it.
      */
     @ColumnInfo(defaultValue = "0") val userSet: Boolean = false,
+    /** The user renamed the payee. Updates, repairs and re-scans keep their name. */
+    @ColumnInfo(defaultValue = "0") val merchantSet: Boolean = false,
 )
 
 /** Messages whose transaction the user deleted, so re-scans never bring them back. */

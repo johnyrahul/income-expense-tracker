@@ -84,4 +84,10 @@ class CategorizerTest {
         val txn = TransactionParser.parse(text, "cards@bank.example")!!
         assertEquals("Bills & Utilities", Categorizer.categorize(txn, text).category)
     }
+
+    @Test fun dividendCreditIsADividend() {
+        val text = "Rs.1200.00 credited to your A/c XX1234 on 08-12-26 by ACH-CR-ACME LTD FINAL DIVIDEND"
+        val txn = TransactionParser.parse(text, "alerts@hdfcbank.bank.in")!!
+        assertEquals(MonthOverview.DIVIDEND, Categorizer.categorize(txn, text).category)
+    }
 }

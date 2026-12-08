@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class], version = 9, exportSchema = true)
+@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class], version = 10, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun txnDao(): TxnDao
@@ -19,7 +19,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "expense-tracker.db")
                 // v1 was the skeleton placeholder table; nothing real to keep.
                 .fallbackToDestructiveMigrationFrom(1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .build()
 
         /** v3 adds account aliases (for merged accounts) and savings accounts. Keeps all existing data. */
@@ -84,6 +84,11 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `source_matches` ADD COLUMN `text` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `merchantSet` INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

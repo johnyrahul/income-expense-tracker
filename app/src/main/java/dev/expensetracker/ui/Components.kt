@@ -238,7 +238,9 @@ fun CategoryChooser(isIncome: Boolean, accountKind: String?, category: String, l
         add((if (isIncome) "Paid back" else "Lent") to Categorizer.LENDING)
     }
     Text("What was it?", style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Wraps onto a second line on narrow screens instead of squeezing the last chip.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         kinds.forEach { (name, value) ->
             val selected = if (value in nonSpend) category == value else category !in nonSpend
             androidx.compose.material3.FilterChip(

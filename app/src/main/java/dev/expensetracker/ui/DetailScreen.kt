@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.expensetracker.data.Sources
 import dev.expensetracker.parser.Categorizer
+import dev.expensetracker.parser.MonthOverview
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,7 +82,41 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit, onEdit: (Long)
                 fontWeight = FontWeight.SemiBold,
                 color = amountColor(t.isIncome),
             )
-            Text(t.merchant.ifBlank { "Unknown payee" }, style = MaterialTheme.typography.titleLarge)
+            var renaming by remember(t.id) { mutableStateOf(false) }
+            var payee by remember(t.id, t.merchant) { mutableStateOf(t.merchant) }
+            if (renaming) {
+                OutlinedTextField(
+                    value = payee,
+                    onValueChange = { payee = it },
+                    label = { Text("Payee") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("payeeField"),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { vm.renameMerchant(t, payee); renaming = false },
+                        enabled = payee.isNotBlank(),
+                        modifier = Modifier.testTag("savePayee"),
+                    ) { Text("Save") }
+                    TextButton(onClick = { payee = t.merchant; renaming = false }) { Text("Cancel") }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.merchant.ifBlank { "Unknown payee" }, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { renaming = true }, modifier = Modifier.testTag("renamePayee")) {
+                        Icon(Icons.Default.Edit, "Rename payee")
+                    }
+                }
+            }
+            if (t.isIncome && t.category !in MonthOverview.INCOME && t.category != MonthOverview.REFUND &&
+                t.category !in Categorizer.NON_SPEND_CATEGORIES
+            ) {
+                Text(
+                    "Not counted as income: only salary and dividends are. Set the category to Salary or Dividend if it is one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (t.category in Categorizer.NON_SPEND_CATEGORIES) {
                 Text(
                     if (t.category == Categorizer.LENDING) {

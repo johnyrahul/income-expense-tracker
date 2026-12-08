@@ -74,7 +74,7 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
         if (parsed.amountPaise != t.amountPaise) return@withTransaction false
-        val merchant = parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
+        val merchant = if (t.merchantSet) t.merchant else parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
         val (category, confident) = categorize(parsed.copy(merchant = merchant), text)
         val recategorize = t.needsReview || t.merchant.isBlank()
         txns.update(
@@ -405,9 +405,16 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun repairEmailTransactions(): Int = db.withTransaction {
         var changed = 0
         for (t in txns.getBySource(Sources.EMAIL)) {
-            if (t.userSet || t.rawText.isBlank()) continue
+            if (t.rawText.isBlank()) continue
             // The sender isn't stored for emails; the alert text names the bank (or the app).
             val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))
+            // The payee as parsed now, unless the user renamed it or a fund order named the fund.
+            val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant else p?.merchant.orEmpty()
+            if (t.userSet) {
+                // The user's category stays; only a payee read wrongly before is fixed.
+                if (p != null && p.amountPaise == t.amountPaise && merchant != t.merchant) { txns.update(t.copy(merchant = merchant)); changed++ }
+                continue
+            }
             if (p == null) { txns.delete(t.id); changed++; continue }
             val current = t.accountId?.let { accounts.get(it) }
             // Move it only when the email clearly names another account (e.g. a card's last digits
@@ -420,7 +427,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 accountId = account?.id,
                 isIncome = p.type == TxnType.CREDIT,
                 mode = p.mode.name,
-                merchant = p.merchant.orEmpty(),
+                merchant = merchant,
             )
             val (category, confident) = categorize(p, t.rawText)
             // Pairings found by matching both sides (self transfers, card bills) are kept, except a
@@ -439,6 +446,9 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         changed
     }
+
+    /** Renames a transaction's payee; later updates and re-scans keep the name. */
+    suspend fun renameMerchant(t: Txn, name: String) = txns.update(t.copy(merchant = name.trim(), merchantSet = true))
 
     suspend fun getOrCreateAccount(bank: String, last4: String, kind: String, name: String?): Account {
         accounts.findAlias(bank, last4, kind)?.let { alias -> accounts.get(alias.accountId)?.let { return it } }

@@ -28,7 +28,7 @@ object Categorizer {
         TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
     val INCOME_CATEGORIES = listOf(
-        "Salary", "Refund", "Interest", "Investments", "Business", TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
+        "Salary", MonthOverview.DIVIDEND, "Refund", "Interest", "Investments", "Business", TRANSFERS, LENDING, CARD_BILL, SELF_TRANSFER, OTHER,
     )
 
     private val EXPENSE_RULES: List<Pair<String, List<String>>> = listOf(
@@ -70,7 +70,8 @@ object Categorizer {
             "flipkart", "amazon", "myntra", "lombard", "insurance", "claim", "star health", "hdfc ergo",
         ),
         "Interest" to listOf("interest", "int.pd", "int pd", "int cr"),
-        "Investments" to listOf("dividend", "redemption", "zerodha", "groww", "mutual fund"),
+        MonthOverview.DIVIDEND to listOf("dividend", "div pay", "divpay"),
+        "Investments" to listOf("redemption", "zerodha", "groww", "mutual fund"),
     )
 
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {
