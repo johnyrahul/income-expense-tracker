@@ -137,8 +137,8 @@ shot 3f-category-txns; alive "category transactions"
 open_screen "tabOverview" "cardSpent"
 # Card bills: the Overview line opens the list; a bill opens its details.
 open_screen "cardBillsLine" "cardBillsList"; shot 3g-card-bills; alive "card bills"
-open_screen "billRow" "markBillPaid" || open_screen "HDFC Card ••9876" "markBillPaid"; shot 3h-bill; alive "bill details"
-tap_desc "markBillPaid" || true
+open_screen "HDFC Card ••9876" "Mark as paid"; shot 3h-bill; alive "bill details"
+tap_desc "Mark as paid" || true
 adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell input keyevent KEYCODE_BACK; sleep 2
 wait_for "cardSpent"
