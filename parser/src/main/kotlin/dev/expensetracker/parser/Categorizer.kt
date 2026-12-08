@@ -16,6 +16,7 @@ object Categorizer {
     const val PAYMENTS = "Payments"
     /** Money lent to someone, or paid back by them: it comes back, so it isn't spending or income. */
     const val LENDING = "Lending"
+    const val INTEREST = "Interest"
 
     /** Money moving between the user's own accounts. Shown, but left out of income/expense totals. */
     val NON_SPEND_CATEGORIES = setOf(CARD_BILL, SELF_TRANSFER, LENDING)

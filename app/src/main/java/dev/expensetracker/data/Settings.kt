@@ -89,6 +89,11 @@ class Settings(context: Context) {
             get() = prefs.getInt(key("statement_scan_version"), 0)
             set(v) = prefs.edit { putInt(key("statement_scan_version"), v) }
 
+        /** Which one-time pass over past investment platform emails (Wint Wealth) this account has had. */
+        var platformScanVersion: Int
+            get() = prefs.getInt(key("platform_scan_version"), 0)
+            set(v) = prefs.edit { putInt(key("platform_scan_version"), v) }
+
         var needsSignIn: Boolean
             get() = prefs.getBoolean(key("gmail_needs_sign_in"), false)
             set(v) = prefs.edit { putBoolean(key("gmail_needs_sign_in"), v) }

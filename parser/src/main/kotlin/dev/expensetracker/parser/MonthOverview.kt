@@ -48,8 +48,12 @@ object MonthOverview {
     const val REFUND = "Refund"
     const val SALARY = "Salary"
     const val DIVIDEND = "Dividend"
-    /** Only these credits are income; other money in (transfers, interest, sales…) isn't counted. */
-    val INCOME = setOf(SALARY, DIVIDEND)
+    const val INTEREST = "Interest"
+    /**
+     * Only these credits are income; other money in (transfers, sales, refunds…) isn't counted.
+     * Interest (bond payouts, savings interest) counts as income (asked for 2026-12-08).
+     */
+    val INCOME = setOf(SALARY, DIVIDEND, INTEREST)
 
     /** Credits into a savings account that are the user's own money going in, not earnings. */
     private val SAVINGS_DEPOSIT_CATEGORIES = setOf(
