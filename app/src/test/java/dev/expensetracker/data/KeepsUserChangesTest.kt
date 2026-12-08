@@ -46,18 +46,18 @@ class KeepsUserChangesTest {
     @After fun tearDown() = db.close()
 
     private suspend fun importAll() {
-        repo.ingestMessage(toPerson, "AD-HDFCBK", t0, Sources.SMS, "sms:AD-HDFCBK:a")
-        repo.ingestMessage(swiggy, "AD-HDFCBK", t0 + day, Sources.SMS, "sms:AD-HDFCBK:b")
-        repo.ingestMessage(salary, "AD-HDFCBK", t0 + 2 * day, Sources.SMS, "sms:AD-HDFCBK:c")
+        repo.ingestMessage(toPerson, "AD-HDFCBK", t0, Sources.EMAIL, "email:<hdfc-a>")
+        repo.ingestMessage(swiggy, "AD-HDFCBK", t0 + day, Sources.EMAIL, "email:<hdfc-b>")
+        repo.ingestMessage(salary, "AD-HDFCBK", t0 + 2 * day, Sources.EMAIL, "email:<hdfc-c>")
     }
 
     @Test fun repairAndRescanKeepUserChanges() = runBlocking {
         importAll()
         val txns = db.txnDao()
-        val sms = txns.getBySource(Sources.SMS)
-        assertEquals(3, sms.size)
-        val person = sms.single { it.sourceKey == "sms:AD-HDFCBK:a" }
-        val food = sms.single { it.sourceKey == "sms:AD-HDFCBK:b" }
+        val emails = txns.getBySource(Sources.EMAIL)
+        assertEquals(3, emails.size)
+        val person = emails.single { it.sourceKey == "email:<hdfc-a>" }
+        val food = emails.single { it.sourceKey == "email:<hdfc-b>" }
 
         // The user answers a review, deletes a transaction, edits the account and adds cash.
         repo.setCategory(person.id, "Gifts & Donations", rememberForMerchant = false)
@@ -70,15 +70,15 @@ class KeepsUserChangesTest {
         repo.setBudget("Fuel", 600000, null)
 
         // An update: repair, then the whole inbox is read again.
-        repo.repairSmsTransactions()
+        repo.repairEmailTransactions()
         importAll()
 
-        val after = txns.getBySource(Sources.SMS)
-        val personAfter = after.single { it.sourceKey == "sms:AD-HDFCBK:a" }
+        val after = txns.getBySource(Sources.EMAIL)
+        val personAfter = after.single { it.sourceKey == "email:<hdfc-a>" }
         assertEquals("Gifts & Donations", personAfter.category)
         assertFalse(personAfter.needsReview)
         assertTrue(personAfter.userSet)
-        assertNull("deleted transaction came back", after.firstOrNull { it.sourceKey == "sms:AD-HDFCBK:b" })
+        assertNull("deleted transaction came back", after.firstOrNull { it.sourceKey == "email:<hdfc-b>" })
         assertEquals(2, after.size)
 
         val accountAfter = db.accountDao().get(account.id)!!

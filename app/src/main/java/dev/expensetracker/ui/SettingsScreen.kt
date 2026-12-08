@@ -70,7 +70,6 @@ fun SettingsScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onAccounts: () -> Unit,
-    onCompare: () -> Unit,
 ) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -100,11 +99,6 @@ fun SettingsScreen(
 
             Section("Gmail")
             GmailSection(vm, busy, context)
-
-            HorizontalDivider()
-            Section("SMS (turned off)")
-            Hint("The app no longer reads SMS. Transactions it imported from SMS before are kept. Compare them with what Gmail found, month by month and account by account.")
-            OutlinedButton(onClick = onCompare, modifier = Modifier.testTag("openCompare")) { Text("Compare SMS and Gmail") }
 
             HorizontalDivider()
             Section("Daily cash reminder")
