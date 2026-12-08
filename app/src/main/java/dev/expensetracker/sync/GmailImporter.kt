@@ -100,40 +100,49 @@ class GmailImporter(
             // whole window again. Emails already imported are skipped without downloading them.
             // Version 1: read everything again (bodies were skipped). Version 2: re-read only the
             // emails stored without their body (some bank emails' text wasn't found). Version 3:
-            // also the emails that matched an SMS transaction, to keep their text for display.
-            // Version 3: read everything again once, for alerts earlier parsers skipped (Scapia, ICICI
-            // and Amazon Pay emails, Axis alerts whose footer mentions an OTP).
+            // read everything again once, for alerts earlier parsers skipped (Scapia, ICICI and
+            // Amazon Pay emails, Axis alerts whose footer mentions an OTP), and to keep the text of
+            // emails that matched an SMS transaction.
             if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
             accounts.forEach { settings.gmail(it).lastScan = 0 }
             settings.emailBodyRefreshPending = true
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
         }
-        // Each account in turn; a failing one doesn't stop the others.
-        val results = accounts.map { address ->
-            val account = settings.gmail(address)
-            if (account.needsSignIn) return@map Result(0, 0, LOGIN_REJECTED, needsSignIn = true)
-            val r = withContext(Dispatchers.IO) { syncInternal(account, label = if (accounts.size > 1) address else null) }
-            account.lastCheckAt = System.currentTimeMillis()
-            // A sync that failed before searching keeps the last real counts.
-            if (r.scanned > 0 || r.error == null) {
-                account.lastAdded = r.added
-                account.lastScanned = r.scanned
-            }
-            if (r.error == null) account.clearError() else account.recordError(r.error)
-            Log.i(TAG, "sync ${address.substringAfter('@')}: scanned=${r.scanned} added=${r.added} error=${r.error}")
-            r
+        // Each account in turn; a failing one doesn't stop the others. An account connected while
+        // this sync runs is read in this sync too (a sync asked for meanwhile isn't queued).
+        val synced = mutableListOf<String>()
+        val results = mutableListOf<Result>()
+        while (true) {
+            val address = settings.gmailAccounts.firstOrNull { it !in synced } ?: break
+            synced += address
+            results += syncAccount(address, several = settings.gmailAccounts.size > 1)
         }
         settings.lastEmailCheckAt = System.currentTimeMillis()
         // Emails stored without their body are re-read until every account has had a full pass.
         if (settings.emailBodyRefreshPending && results.all { it.error == null }) settings.emailBodyRefreshPending = false
         // With several accounts, each error says which account it is about.
-        val errors = results.mapIndexedNotNull { i, r -> r.error?.let { if (accounts.size > 1) "${accounts[i]}: $it" else it } }
+        val errors = results.mapIndexedNotNull { i, r -> r.error?.let { if (synced.size > 1) "${synced[i]}: $it" else it } }
         return Result(
             added = results.sumOf { it.added },
             scanned = results.sumOf { it.scanned },
             error = errors.joinToString("\n").ifEmpty { null },
             needsSignIn = results.any { it.needsSignIn },
         )
+    }
+
+    private suspend fun syncAccount(address: String, several: Boolean): Result {
+        val account = settings.gmail(address)
+        if (account.needsSignIn) return Result(0, 0, LOGIN_REJECTED, needsSignIn = true)
+        val r = withContext(Dispatchers.IO) { syncInternal(account, label = if (several) address else null) }
+        account.lastCheckAt = System.currentTimeMillis()
+        // A sync that failed before searching keeps the last real counts.
+        if (r.scanned > 0 || r.error == null) {
+            account.lastAdded = r.added
+            account.lastScanned = r.scanned
+        }
+        if (r.error == null) account.clearError() else account.recordError(r.error)
+        Log.i(TAG, "sync ${address.substringAfter('@')}: scanned=${r.scanned} added=${r.added} error=${r.error}")
+        return r
     }
 
     private suspend fun syncInternal(account: Settings.GmailAccount, label: String?): Result {

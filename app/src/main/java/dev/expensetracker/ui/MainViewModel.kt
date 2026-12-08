@@ -479,6 +479,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         account.needsSignIn = false
         account.clearError()
         connectError = ""
+        refreshGmailState()
         _message.value = "Connected ${account.address}. Fetching bank alerts…"
         startGmailSync(announce = false)
     }
