@@ -175,4 +175,11 @@ class BillMatcherTest {
         assertEquals(2_698_461L, s.totalDuePaise)
         assertEquals(LocalDate.of(2026, 7, 16), s.dueDate)
     }
+
+    @Test fun rewardPointsStatementIsNotABill() {
+        val text = "E-statement: You have 140 Points worth Rs.35 as on 30, June 2026. Dear Customer, Membership ID: XXXXX7589. " +
+            "Here is your Reward Point E-Statement for the month of Jun 2026. Reward Point Summary"
+        assertNull(StatementParser.parse(text, "SBI Card <statements@sbicard.com>", LocalDate.of(2026, 7, 26)))
+        assertEquals(true, StatementParser.isNotACardBill(text))
+    }
 }

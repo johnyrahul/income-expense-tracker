@@ -112,4 +112,22 @@ class CardBillsTest {
         assertTrue("a mark on either copy is kept", s.userPaid)
         assertTrue(repo.messageAlreadyImported("email:<kiwi>"))
     }
+
+    @Test fun replacedCardsBillUnderBothNumbersIsOneBill() = runBlocking {
+        fun cred(last4: String) = "Important : New bill for your Federal Bank card XXXX-$last4 is here. Customer, your credit card bill for " +
+            "September has been generated Federal Bank •••• $last4 bill summary total amount due ₹35,531.07 minimum due ₹1,776.55 " +
+            "due date October 13, 2026 bill generated on Sep 24, 2026 paying on CRED"
+        assertTrue(repo.ingestStatement(cred("1959"), "CRED <protect@cred.club>", at(26, 9), "email:<old>"))
+        assertTrue(repo.ingestStatement(cred("0811"), "CRED <protect@cred.club>", at(27, 9), "email:<new>"))
+        assertEquals(1, db.statementDao().getAll().size)
+    }
+
+    @Test fun repairDropsRewardPointsStatements() = runBlocking {
+        val dao = db.statementDao()
+        dao.insert(CardStatement(sourceKey = "email:<pts>", accountId = null, bank = "SBI", last4 = "", statementDate = LocalDate.of(2026, 7, 26).toEpochDay(), dueDate = null, totalDuePaise = null,
+            rawText = "E-statement: You have 140 Points worth Rs.35 as on 30, June 2026. Here is your Reward Point E-Statement for the month of Jun 2026."))
+        repo.repairStatements()
+        assertTrue(dao.getAll().isEmpty())
+        assertTrue(repo.messageAlreadyImported("email:<pts>"))
+    }
 }
