@@ -111,9 +111,12 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
             ReviewScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") })
         }
         composable("txn/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-            DetailScreen(vm, entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() })
+            DetailScreen(vm, entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() }, onEdit = { nav.navigate("edit/$it") })
         }
         composable("add") { AddScreen(vm, onDone = { nav.popBackStack() }) }
+        composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            AddScreen(vm, onDone = { nav.popBackStack() }, editId = entry.arguments!!.getLong("id"))
+        }
         composable("settings") {
             SettingsScreen(
                 vm,

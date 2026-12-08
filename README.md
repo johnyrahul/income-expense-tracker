@@ -26,7 +26,10 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   the original email. Budgets and accounts are in Settings.
 - **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
 - **Manual entries + daily cash reminder**: a notification every evening (default 9 PM, configurable)
-  asks about cash spends and opens the add screen.
+  asks about cash spends and opens the add screen. Entries you added can be edited later (pencil
+  icon on the transaction).
+- **Colour by category**: each transaction row is tinted with its category's colour, the same colour
+  the Categories tab uses, in light and dark mode.
 - **CSV export/import**: back up everything to a CSV file, or move it to another phone. Re-importing
   the same file doesn't create duplicates.
 

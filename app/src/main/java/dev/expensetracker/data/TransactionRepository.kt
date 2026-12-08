@@ -489,6 +489,21 @@ class TransactionRepository(private val db: AppDatabase) {
         )
     }
 
+    /** Saves an edit of a manual entry (only those can be edited this way; alerts keep their amounts). */
+    suspend fun updateManual(
+        txn: Txn, amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String,
+        accountId: Long?, timestamp: Long,
+    ) {
+        if (txn.source != Sources.MANUAL) return
+        txns.update(
+            txn.copy(
+                amountPaise = amountPaise, isIncome = isIncome, timestamp = timestamp, merchant = merchant,
+                category = category, needsReview = false, accountId = accountId ?: cashAccount().id,
+                mode = if (accountId == null) "CASH" else "OTHER", note = note, userSet = true,
+            ),
+        )
+    }
+
     /**
      * Sets a category and marks it reviewed. With [rememberForMerchant], future transactions from the
      * same merchant get this category, and other pending ones from it are resolved too.

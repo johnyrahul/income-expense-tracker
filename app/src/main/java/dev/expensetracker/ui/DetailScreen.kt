@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -43,7 +44,7 @@ import dev.expensetracker.parser.Categorizer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
+fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit, onEdit: (Long) -> Unit = {}) {
     val item by remember(id) { vm.observe(id) }.collectAsState(initial = null)
     val matchedEmail by remember(id) { vm.observeMatchedEmailText(id) }.collectAsState(initial = "")
     var confirmDelete by remember { mutableStateOf(false) }
@@ -53,7 +54,15 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Transaction") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } },
+                actions = {
+                    // Entries you added yourself can be edited; ones from alerts keep their amounts.
+                    if (item?.txn?.source == Sources.MANUAL) {
+                        IconButton(onClick = { onEdit(id) }, modifier = Modifier.testTag("editManual")) {
+                            Icon(Icons.Default.Edit, "Edit")
+                        }
+                    }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
+                },
             )
         },
     ) { padding ->

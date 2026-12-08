@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import dev.expensetracker.ui.theme.LocalMoneyColors
+import dev.expensetracker.ui.theme.categoryColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -251,7 +252,6 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
             }
             item {
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    val colors = LocalMoneyColors.current.categories
                     summary.byCategory.take(3).forEachIndexed { i, c ->
                         if (i > 0) HorizontalDivider()
                         Row(
@@ -259,7 +259,7 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(colors[minOf(i, colors.lastIndex)]))
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(c.category)))
                             Spacer(Modifier.width(10.dp))
                             Text(c.category, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             Text(formatPaise(c.totalPaise), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -284,11 +284,9 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
 private fun CategoriesTab(vm: MainViewModel) {
     val summary by vm.summary.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
-    val colors = LocalMoneyColors.current.categories
     val cats = summary.byCategory
     val total = cats.sumOf { it.totalPaise }
     val biggest = cats.maxOfOrNull { it.totalPaise } ?: 0
-    fun colorAt(i: Int) = colors[minOf(i, colors.lastIndex)]
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("categoriesTab"),
@@ -307,7 +305,7 @@ private fun CategoriesTab(vm: MainViewModel) {
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp).height(10.dp).clip(RoundedCornerShape(5.dp))) {
                         cats.forEachIndexed { i, c ->
                             val share = c.totalPaise.toFloat() / total
-                            if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(colorAt(i)))
+                            if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(categoryColor(c.category)))
                         }
                     }
                 }
@@ -332,7 +330,7 @@ private fun CategoriesTab(vm: MainViewModel) {
                     .padding(horizontal = 16.dp, vertical = 10.dp).testTag("categoryRow$i"),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(colorAt(i)))
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(c.category)))
                     Spacer(Modifier.width(10.dp))
                     Text(c.category, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Text(formatPaise(c.totalPaise), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -342,7 +340,7 @@ private fun CategoriesTab(vm: MainViewModel) {
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     val fraction = if (biggest > 0) c.totalPaise.toFloat() / biggest else 0f
-                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colorAt(i)))
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(categoryColor(c.category)))
                 }
                 Text(
                     note,

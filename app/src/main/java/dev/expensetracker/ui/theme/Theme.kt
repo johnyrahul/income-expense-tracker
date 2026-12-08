@@ -52,6 +52,42 @@ private val DarkMoney = MoneyColors(
 
 val LocalMoneyColors = staticCompositionLocalOf { LightMoney }
 
+/**
+ * One colour per category, so rows can be told apart at a glance. Known categories have a fixed
+ * colour; the user's own categories get one picked from their name. Money that isn't income or
+ * spending (transfers, card bills, lending) is grey.
+ */
+private val LightCategoryPalette = listOf(
+    Color(0xFFC2410C), Color(0xFF2459D1), Color(0xFF0F7B5F), Color(0xFFA16207), Color(0xFF7C3AED),
+    Color(0xFFBE185D), Color(0xFF0E7490), Color(0xFF4D7C0F), Color(0xFFB91C1C), Color(0xFF6D28D9),
+    Color(0xFF9A3412), Color(0xFF1D4ED8),
+)
+private val DarkCategoryPalette = listOf(
+    Color(0xFFFB923C), Color(0xFF86AEFF), Color(0xFF5FD0A8), Color(0xFFE9B949), Color(0xFFC79BFF),
+    Color(0xFFF47FA4), Color(0xFF5CC8DE), Color(0xFFA3D45C), Color(0xFFF87171), Color(0xFFB69CFF),
+    Color(0xFFFDBA74), Color(0xFF93C5FD),
+)
+private val CATEGORY_SLOT = mapOf(
+    "Food & Dining" to 0, "Groceries" to 2, "Shopping" to 1, "Transport" to 6, "Fuel" to 3,
+    "Bills & Utilities" to 4, "Rent" to 10, "Entertainment" to 5, "Health" to 8, "Travel" to 11,
+    "Education" to 9, "EMI & Loans" to 10, "Investments" to 1, "Insurance" to 6, "Cash Withdrawal" to 3,
+    "Personal Care" to 5, "Gifts & Donations" to 8, "Local Shop" to 7, "Services" to 9, "Payments" to 11,
+    "Salary" to 2, "Refund" to 7, "Interest" to 2, "Business" to 6,
+)
+private val NEUTRAL_CATEGORIES = setOf("Credit Card Bill", "Self Transfer", "Lending", "Transfers", "Other")
+
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** The colour of [category] in the current theme. */
+@Composable
+fun categoryColor(category: String): Color {
+    val dark = LocalDarkTheme.current
+    if (category in NEUTRAL_CATEGORIES) return if (dark) Color(0xFF9AA4B2) else Color(0xFF6B7280)
+    val palette = if (dark) DarkCategoryPalette else LightCategoryPalette
+    val slot = CATEGORY_SLOT[category] ?: Math.floorMod(category.lowercase().hashCode(), palette.size)
+    return palette[slot]
+}
+
 private val LightScheme = lightColorScheme(
     primary = Color(0xFF0F7B5F),
     onPrimary = Color.White,
@@ -111,7 +147,10 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
 @Composable
 fun ExpenseTrackerTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
     val dark = isDark(mode)
-    CompositionLocalProvider(LocalMoneyColors provides if (dark) DarkMoney else LightMoney) {
+    CompositionLocalProvider(
+        LocalMoneyColors provides if (dark) DarkMoney else LightMoney,
+        LocalDarkTheme provides dark,
+    ) {
         MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)
     }
 }

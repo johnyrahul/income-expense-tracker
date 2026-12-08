@@ -34,6 +34,11 @@ import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.ui.theme.LocalMoneyColors
+import dev.expensetracker.ui.theme.categoryColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 
 val IncomeColor: Color @Composable get() = LocalMoneyColors.current.income
 val ExpenseColor: Color @Composable get() = LocalMoneyColors.current.spend
@@ -100,11 +105,27 @@ fun <T> Picker(
 @Composable
 fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
     val t = item.txn
+    val catColor = categoryColor(t.category)
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth()
+            // A light wash of the category's colour, so rows can be scanned by category.
+            .background(catColor.copy(alpha = 0.07f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(catColor.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                t.category.firstOrNull { it.isLetter() }?.uppercase() ?: "•",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = catColor,
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 t.merchant.ifBlank { t.category },
@@ -115,12 +136,21 @@ fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (t.needsReview) ReviewBadge()
                 Text(
-                    listOfNotNull(t.category, item.account?.name).joinToString(" · "),
+                    t.category,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = catColor,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
+                item.account?.name?.let {
+                    Text(
+                        "· $it",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         val excluded = t.category in Categorizer.NON_SPEND_CATEGORIES

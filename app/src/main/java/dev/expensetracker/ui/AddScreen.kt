@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,11 +44,19 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Manual entry, mainly for cash. Opened from the daily reminder with Cash preselected. */
+/**
+ * Manual entry, mainly for cash. Opened from the daily reminder with Cash preselected. With
+ * [editId] it edits a manual entry added earlier, starting from its saved values.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddScreen(vm: MainViewModel, onDone: () -> Unit) {
+fun AddScreen(vm: MainViewModel, onDone: () -> Unit, editId: Long? = null) {
     val accounts by vm.accounts.collectAsStateWithLifecycle()
+    // The entry being edited, once loaded (null while adding a new one).
+    val editing by remember(editId) {
+        if (editId == null) kotlinx.coroutines.flow.flowOf(null) else vm.observe(editId)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var loaded by remember { mutableStateOf(editId == null) }
     var isIncome by remember { mutableStateOf(false) }
     var amount by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Food & Dining") }
@@ -58,11 +67,25 @@ fun AddScreen(vm: MainViewModel, onDone: () -> Unit) {
     var date by remember { mutableStateOf(LocalDate.now()) }
     var pickDate by remember { mutableStateOf(false) }
     val amountPaise = parseRupees(amount)
+    // Fill the form from the saved entry once, when it loads.
+    androidx.compose.runtime.LaunchedEffect(editing) {
+        val e = editing ?: return@LaunchedEffect
+        if (loaded) return@LaunchedEffect
+        val t = e.txn
+        isIncome = t.isIncome
+        amount = paiseToInput(t.amountPaise)
+        category = t.category
+        description = t.merchant
+        note = t.note
+        account = e.account?.takeIf { it.kind != AccountKinds.CASH }
+        date = Instant.ofEpochMilli(t.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        loaded = true
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add transaction") },
+                title = { Text(if (editId == null) "Add transaction" else "Edit transaction") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
         },
@@ -113,13 +136,25 @@ fun AddScreen(vm: MainViewModel, onDone: () -> Unit) {
             )
             Button(
                 onClick = {
-                    val time = if (date == LocalDate.now()) LocalTime.now() else LocalTime.NOON
-                    val ts = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    vm.addManual(amountPaise!!, isIncome, category, description.trim(), note.trim(), account?.id, ts)
+                    val zone = ZoneId.systemDefault()
+                    val old = editing?.txn
+                    val oldDate = old?.let { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
+                    // An edit that keeps the day keeps the time it was entered at.
+                    val ts = if (old != null && oldDate == date) {
+                        old.timestamp
+                    } else {
+                        val time = if (date == LocalDate.now()) LocalTime.now() else LocalTime.NOON
+                        date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                    }
+                    if (old != null) {
+                        vm.updateManual(old, amountPaise!!, isIncome, category, description.trim(), note.trim(), account?.id, ts)
+                    } else {
+                        vm.addManual(amountPaise!!, isIncome, category, description.trim(), note.trim(), account?.id, ts)
+                    }
                     onDone()
                 },
-                enabled = amountPaise != null,
-                modifier = Modifier.fillMaxWidth(),
+                enabled = amountPaise != null && loaded,
+                modifier = Modifier.fillMaxWidth().testTag("saveManual"),
             ) { Text("Save") }
         }
     }
@@ -143,3 +178,7 @@ fun AddScreen(vm: MainViewModel, onDone: () -> Unit) {
         ) { DatePicker(state = state) }
     }
 }
+
+/** "1250" for ₹1,250.00, "99.50" for ₹99.50: how an amount is typed in the form. */
+private fun paiseToInput(paise: Long): String =
+    if (paise % 100 == 0L) (paise / 100).toString() else "%d.%02d".format(paise / 100, paise % 100)
