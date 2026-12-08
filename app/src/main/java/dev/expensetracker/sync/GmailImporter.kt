@@ -113,6 +113,7 @@ class GmailImporter(
             // Amazon Pay emails, Axis alerts whose footer mentions an OTP), and to keep the text of
             // emails that matched an SMS transaction.
             // Version 4: SMS data removed; transactions that kept their SMS text get the email's.
+            // Version 5: re-read emails stored as blank padding (Axis, before bodies were squeezed).
             if (settings.emailRescanVersion < 3) repo.forgetReadEmails()
             accounts.forEach { settings.gmail(it).lastScan = 0 }
             settings.emailBodyRefreshPending = true
@@ -389,7 +390,7 @@ class GmailImporter(
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
-        private const val EMAIL_RESCAN_VERSION = 4
+        private const val EMAIL_RESCAN_VERSION = 5
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
