@@ -43,7 +43,7 @@ object TransactionParser {
 
     // Verb forms only, so "credit card" / "debit card" don't count as a direction.
     private val DEBIT_WORDS = Regex(
-        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of)\b""",
+        """\b(debited|debit of|spent|withdrawn|withdrawal|sent|paid|purchase[d]?|deducted|charged|transferred to|txn of|debit\s+(?:of\s+)?(?:inr|rs\.?|₹)|nach-?\s*dr|ach-?\s*dr|payment of .{0,40}? (made|done)|processed your payment of|made a transaction|your payment on .{0,40}? using your)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CREDIT_WORDS = Regex(
@@ -109,6 +109,8 @@ object TransactionParser {
     // "Transferred to Mrs. ANITA KUMAR": the title is not the name.
     private const val TITLE = """(?:(?:mrs?|ms|miss|dr|shri|smt|kum)\.?\s+)?"""
     private val DEBIT_PAYEE = listOf(
+        // Scapia: "... Amount ₹150.00 Merchant Nair Store You can view ..." / "... Merchant Swiggy Not you?".
+        Regex("""\bamount\s*(?:rs\.?|inr|₹)\s*[\d,.]+\s+merchant\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+(?:you can view|not you)\b""", RegexOption.IGNORE_CASE),
         // RuPay card on UPI: "spent on YES BANK Card X1662 @UPI_C M MEDICALS 27-07-2026 05:23:50 pm".
         Regex("""@upi_([A-Za-z0-9][A-Za-z0-9&' .\-]{1,50}?)\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}""", RegexOption.IGNORE_CASE),
         // "ACH-DR-BD-BSE Limited-TXVN": payee, then a short reference code.
@@ -166,7 +168,11 @@ object TransactionParser {
      * The alert without links, disclaimers, footers and security advice, which hold numbers and
      * words that look like amounts, directions or modes ("...the nearest ATM or branch").
      */
+    private val UNICODE_SPACE = Regex("""[\u00a0\u2000-\u200b\u202f\u205f\u3000\ufeff]""")
+
     fun stripBoilerplate(rawText: String): String = rawText
+        // Unicode spaces (Scapia puts hair spaces around "₹150.00") count as spaces.
+        .replace(UNICODE_SPACE, " ")
         .replace(Regex("""https?://\S+"""), " ")
         .replace(EMAIL_DISCLAIMER, " ")
         .replace(FOOTER, " ")

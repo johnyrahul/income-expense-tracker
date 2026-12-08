@@ -417,4 +417,32 @@ class EmailAlertsTest {
             "no-reply@amazonpay.in",
         ))
     }
+
+    // --- Scapia card emails ---------------------------------------------------------------------------
+
+    @Test fun scapiaAddOnEmailIsACardSpend() {
+        val text = "Your add-on made a transaction. Desktop (Light) 96 Your add-on made a transaction Priya made a transaction on their add-on " +
+            "Scapia Federal Credit Card on 2026-12-03 11:03:46 Amount\u200a ₹150.00\u200a\nMerchant Nair Store You can view the complete transaction " +
+            "history and rewards anytime on the Scapia app."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(150_00L, t.amountPaise)
+        assertEquals("Nair Store", t.merchant)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Federal", t.bank)
+        assertEquals(CategoryGuess(Categorizer.OTHER, false), Categorizer.categorize(t, text))
+    }
+
+    @Test fun scapiaPaymentEmailIsACardSpend() {
+        val text = "Your transaction was successful. Desktop (Light) 96 Your transaction was successful! Your payment on 07-12-2026 at 06:48 PM " +
+            "using your Scapia Federal RuPay Credit Card ending in 1959 has been successfully processed. Amount ₹406.00 Merchant Swiggy " +
+            "Not you? Head to Support on the Scapia app or call 18002961199."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(406_00L, t.amountPaise)
+        assertEquals("Swiggy", t.merchant)
+        assertEquals("1959", t.accountLast4)
+        assertEquals(AccountKind.CREDIT_CARD, t.accountKind)
+        assertEquals("Food & Dining", Categorizer.categorize(t, text).category)
+    }
 }
