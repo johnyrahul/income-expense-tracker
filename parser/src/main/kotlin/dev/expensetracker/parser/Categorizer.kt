@@ -132,6 +132,11 @@ object Categorizer {
             return CategoryGuess(OTHER, confident = false)
         }
 
+        // "debited ... on account of outward fund transfer" (DCB) names no payee: a transfer, to review.
+        if (txn.type == TxnType.DEBIT && txn.accountKind == AccountKind.BANK && txn.merchant.isNullOrBlank() && FUND_TRANSFER.containsMatchIn(rawText)) {
+            return CategoryGuess(TRANSFERS, confident = false)
+        }
+
         // UPI/IMPS/NEFT to or from a person: a transfer. To an unknown business: ask.
         // ("Sent Rs.X From HDFC Bank A/C *1234 To NAME" names no mode: still a bank transfer.)
         if (txn.mode in setOf(PaymentMode.UPI, PaymentMode.IMPS, PaymentMode.NEFT, PaymentMode.RTGS) ||
@@ -148,6 +153,7 @@ object Categorizer {
     private const val MIN_SALARY_PAISE = 10_000_00L
     private const val SMALL_SHOP_PAISE = 2_000_00L
 
+    private val FUND_TRANSFER = Regex("""\b(outward\s+)?fund\s+transfer\b""", RegexOption.IGNORE_CASE)
     private val P2M = Regex("""\bupi/p2m/""", RegexOption.IGNORE_CASE)
     private val BUSINESS_WORD = Regex(
         """\b(store|stores|mart|enterprises?|traders?|trading|medicals?|pharma\w*|pvt|private|ltd|limited|llp|services?|hotel|restaurant|bakery|shop|agency|agencies|cent(re|er)|industries|solutions|tech\w*|motors|foods?|hospital|clinic|stall|general|super ?market|payments?|bank|india|co)\b|@|\d""",

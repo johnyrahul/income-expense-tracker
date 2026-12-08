@@ -205,7 +205,8 @@ class EmailAlertsTest {
         assertEquals(PaymentMode.OTHER, t.mode)
         assertNull(t.merchant)
         assertEquals(643370L, t.balancePaise)
-        assertEquals(Categorizer.OTHER, Categorizer.categorize(t, text).category)
+        // No payee: still a transfer (counted as spending), for the user to review.
+        assertEquals(CategoryGuess(Categorizer.TRANSFERS, false), Categorizer.categorize(t, text))
     }
 
     @Test fun dcbTransferEmailNamesThePayee() {
