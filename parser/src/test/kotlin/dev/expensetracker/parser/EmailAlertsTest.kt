@@ -510,4 +510,13 @@ class EmailAlertsTest {
         assertEquals("ACME FOODS", txn.merchant)
         assertEquals(19000L, txn.amountPaise)
     }
+
+    @Test fun scapiaEmiOfferIsNotTheMerchant() {
+        val text = "Your transaction was successful. Your payment on 08-12-2026 at 02:50 PM using your Bank Visa Credit Card ending in 1234 has been successfully processed. " +
+            "Amount ₹1,298.52 Merchant Acme* Cloud Sub + Us Want to convert this spend into EMI? Do it in just 3 easy steps on the app! Convert to EMI Not you? Head to Support."
+        val txn = TransactionParser.parse(text, "cards@bank.example")!!
+        assertEquals("Acme* Cloud Sub + Us", txn.merchant)
+        assertEquals(129852L, txn.amountPaise)
+        assertEquals("Other", Categorizer.categorize(txn, text).category)
+    }
 }
