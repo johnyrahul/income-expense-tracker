@@ -279,7 +279,7 @@ class TransactionRepository(private val db: AppDatabase) {
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
 
-    private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
+    private suspend fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
         // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
         // the times differ, e.g. several same-amount SIP debits a few seconds apart.
@@ -290,10 +290,15 @@ class TransactionRepository(private val db: AppDatabase) {
         // Alerts that give the payment's date and time to the minute, in any format, are the same
         // payment when those match: e.g. a card holder's "your add-on made a transaction ... on
         // 2026-12-08 15:50:59" and the add-on holder's own "your payment on 08-12-2026 at 03:50 PM",
-        // each arriving in its own Gmail account.
+        // each arriving in its own Gmail account. The two may name different cards of one bank (the
+        // main card, unnumbered, and the add-on's number).
         val ownMinute = minuteIn(text)
         val otherMinute = minuteIn(c.rawText)
-        if (sameAccount && ownMinute != null && otherMinute != null && kotlin.math.abs(ownMinute - otherMinute) <= 1) return true
+        if (ownMinute != null && otherMinute != null && kotlin.math.abs(ownMinute - otherMinute) <= 1 &&
+            (sameAccount || accounts.get(c.accountId!!)?.bank == accounts.get(accountId!!)?.bank)
+        ) {
+            return true
+        }
         val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
         return sameAccount && otherSender
     }
