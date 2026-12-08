@@ -34,8 +34,14 @@ class CategorizerTest {
 
     @Test fun keywordMustBeWholeWord() {
         // "ola" must not match "COLA" or "MOTOROLA"
-        val g = Categorizer.categorize(txn("MOTOROLA STORE", mode = PaymentMode.CARD), "")
+        val g = Categorizer.categorize(txn("MOTOROLA MOBILES", mode = PaymentMode.CARD), "")
         assertEquals(Categorizer.OTHER, g.category)
+    }
+
+    @Test fun aStoreIsGroceriesToReview() {
+        // Usually a provision store (user's choice, 2026-12-08); a brand's store isn't, so it's asked.
+        assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(txn("MOTOROLA STORE", mode = PaymentMode.CARD), ""))
+        assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(txn("Nair Store", mode = PaymentMode.CARD), ""))
     }
 
     @Test fun salaryCredit() {
@@ -45,5 +51,11 @@ class CategorizerTest {
 
     @Test fun merchantKey() {
         assertEquals("amazon pay india", Categorizer.merchantKey("AMAZON  PAY-INDIA"))
+    }
+
+    @Test fun lendingIsNeitherSpendingNorIncome() {
+        assertTrue(Categorizer.LENDING in Categorizer.NON_SPEND_CATEGORIES)
+        assertTrue(Categorizer.LENDING in Categorizer.EXPENSE_CATEGORIES)
+        assertTrue(Categorizer.LENDING in Categorizer.INCOME_CATEGORIES)
     }
 }

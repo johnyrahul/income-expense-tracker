@@ -196,7 +196,7 @@ fun CategoryChooser(isIncome: Boolean, accountKind: String?, category: String, l
         Picker(label = label, selected = category, options = categoriesFor(isIncome, category), display = { it }, onSelect = onChange)
         return
     }
-    val nonSpend = setOf(Categorizer.SELF_TRANSFER, Categorizer.CARD_BILL)
+    val nonSpend = setOf(Categorizer.SELF_TRANSFER, Categorizer.CARD_BILL, Categorizer.LENDING)
     // Remember the last spending category so switching kinds back and forth doesn't lose it.
     var lastSpend by remember { mutableStateOf(if (category in nonSpend) Categorizer.OTHER else category) }
     if (category !in nonSpend) lastSpend = category
@@ -204,6 +204,7 @@ fun CategoryChooser(isIncome: Boolean, accountKind: String?, category: String, l
         add((if (isIncome) "Income" else "Expense") to lastSpend)
         add("Self transfer" to Categorizer.SELF_TRANSFER)
         if (!isIncome) add("Card bill" to Categorizer.CARD_BILL)
+        add((if (isIncome) "Paid back" else "Lent") to Categorizer.LENDING)
     }
     Text("What was it?", style = MaterialTheme.typography.labelLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
