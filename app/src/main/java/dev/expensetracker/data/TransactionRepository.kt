@@ -5,8 +5,12 @@ import androidx.room.withTransaction
 import dev.expensetracker.parser.AccountKind
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
+import dev.expensetracker.parser.FundAllotment
+import dev.expensetracker.parser.FundAllotments
 import dev.expensetracker.parser.FundOrder
 import dev.expensetracker.parser.FundOrders
+import dev.expensetracker.parser.MonthOverview
+import dev.expensetracker.parser.PaymentMode
 import dev.expensetracker.parser.StatementParser
 import kotlinx.coroutines.flow.Flow
 import dev.expensetracker.parser.ParsedTransaction
@@ -81,7 +85,8 @@ class TransactionRepository(private val db: AppDatabase) {
         }
         val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
         if (parsed.amountPaise != t.amountPaise) return@withTransaction false
-        val merchant = if (t.merchantSet) t.merchant else parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
+        val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant
+            else allottedFund(t) ?: parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
         val (category, confident) = categorize(parsed.copy(merchant = merchant), text)
         val recategorize = t.needsReview || t.merchant.isBlank()
         txns.update(
@@ -120,6 +125,7 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun ingestMessage(text: String, sender: String?, timestamp: Long, source: String, sourceKey: String): Boolean {
         if (messageAlreadyImported(sourceKey)) return false
         FundOrders.parse(text)?.let { nameFundDebit(it, timestamp); return false }
+        FundAllotments.parse(text)?.let { return ingestAllotment(it, text, timestamp, source, sourceKey) }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -138,6 +144,14 @@ class TransactionRepository(private val db: AppDatabase) {
                 return@withTransaction false
             }
             val (category, confident) = categorize(parsed, text)
+            // A fund purchase already recorded from its units-allocated email: the same payment.
+            if (account != null && parsed.type == TxnType.DEBIT && category == MonthOverview.INVESTMENTS) {
+                allotmentPaidBy(parsed.amountPaise, timestamp)?.let { a ->
+                    txns.addMatch(SourceMatch(sourceKey, a.id, source, text))
+                    txns.update(a.copy(accountId = account.id, mode = parsed.mode.name))
+                    return@withTransaction false
+                }
+            }
             val id = txns.insert(
                 Txn(
                     amountPaise = parsed.amountPaise,
@@ -170,6 +184,57 @@ class TransactionRepository(private val db: AppDatabase) {
             .minByOrNull { it.timestamp } ?: return
         txns.update(debit.copy(merchant = order.fund))
     }
+
+    /**
+     * A units-allocated email (Groww SIP or one-time purchase) is an Investments debit named after
+     * the fund. If the bank's debit for it is already recorded (Investments, same amount or a little
+     * stamp duty more, from 5 days before to a day after), it is that payment: the debit is named
+     * after the fund instead and nothing is added. Otherwise the email is the transaction, with no
+     * account until a bank alert for it arrives (see [allotmentPaidBy]).
+     */
+    private suspend fun ingestAllotment(a: FundAllotment, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
+        db.withTransaction {
+            val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
+                .filter { it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null }
+                .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
+            if (debit != null) {
+                txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
+                if (!debit.merchantSet) txns.update(debit.copy(merchant = a.fund))
+                return@withTransaction false
+            }
+            val category = Categorizer.merchantKey(a.fund)?.let { rules.get(it)?.category } ?: MonthOverview.INVESTMENTS
+            val id = txns.insert(
+                Txn(
+                    amountPaise = a.amountPaise,
+                    isIncome = false,
+                    timestamp = timestamp,
+                    merchant = a.fund,
+                    category = category,
+                    needsReview = false,
+                    accountId = null,
+                    mode = PaymentMode.OTHER.name,
+                    source = source,
+                    sourceKey = sourceKey,
+                    reference = a.orderId.orEmpty(),
+                    rawText = text,
+                ),
+            )
+            id > 0
+        }
+
+    /**
+     * The fund purchase recorded from a units-allocated email, still without a bank account, that
+     * a bank debit of [amountPaise] at [timestamp] paid for (allotted from a day before the debit
+     * to 5 days after it).
+     */
+    private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long): Txn? =
+        txns.findDebitsBetween(FundAllotments.minAllotmentFor(amountPaise), amountPaise, timestamp - DAY, timestamp + 5 * DAY)
+            .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && FundAllotments.isAllotment(it.rawText) }
+            .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
+
+    /** The fund a bank debit bought, when a units-allocated email was matched to it. */
+    private suspend fun allottedFund(t: Txn): String? =
+        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull { FundAllotments.parse(it.text)?.fund }
 
     /**
      * Money moved between the user's own accounts is a transfer, not income or spending: marks the
@@ -413,10 +478,12 @@ class TransactionRepository(private val db: AppDatabase) {
         var changed = 0
         for (t in txns.getBySource(Sources.EMAIL)) {
             if (t.rawText.isBlank()) continue
+            // A fund purchase from its units-allocated email isn't a bank alert: nothing to repair.
+            if (FundAllotments.isAllotment(t.rawText)) continue
             // The sender isn't stored for emails; the alert text names the bank (or the app).
             val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))
             // The payee as parsed now, unless the user renamed it or a fund order named the fund.
-            val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant else p?.merchant.orEmpty()
+            val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant else allottedFund(t) ?: p?.merchant.orEmpty()
             if (t.userSet) {
                 // The user's category stays; only a payee read wrongly before is fixed.
                 if (p != null && p.amountPaise == t.amountPaise && merchant != t.merchant) { txns.update(t.copy(merchant = merchant)); changed++ }
