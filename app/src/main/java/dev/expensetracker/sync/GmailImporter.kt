@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,7 +52,14 @@ class GmailImporter(
     data class Result(val added: Int, val scanned: Int, val error: String?, val needsSignIn: Boolean = false)
 
     /** What a running sync is doing, for the progress shown in the app. [total] is 0 until known. */
-    data class Progress(val stage: String, val done: Int = 0, val total: Int = 0)
+    data class Progress(val stage: String, val done: Int = 0, val total: Int = 0, val account: String? = null)
+
+    /** The account the running sync is reading, for [Progress.account]. */
+    @Volatile private var currentAccount: String? = null
+
+    private fun show(stage: String, done: Int = 0, total: Int = 0) {
+        _progress.value = Progress(stage, done, total, currentAccount)
+    }
 
     /**
      * Checks an address and app password by logging in. Returns null when it works, otherwise a
@@ -78,8 +86,9 @@ class GmailImporter(
         val askedAt = System.currentTimeMillis()
         return syncLock.withLock {
             // Another sync finished while this one waited (app open and the background job at
-            // once): don't log in again straight away, which Gmail may refuse.
-            lastResult?.takeIf { lastFinishedAt >= askedAt }?.let { return@withLock it }
+            // once): don't log in again straight away, which Gmail may refuse. Unless an account
+            // was asked for meanwhile.
+            if (queue.value.isEmpty()) lastResult?.takeIf { lastFinishedAt >= askedAt }?.let { return@withLock it }
             try {
                 _progress.value = Progress("Connecting to Gmail…")
                 syncLocked().also {
@@ -108,18 +117,30 @@ class GmailImporter(
             settings.emailBodyRefreshPending = true
             settings.emailRescanVersion = EMAIL_RESCAN_VERSION
         }
-        // Each account in turn; a failing one doesn't stop the others. An account connected while
-        // this sync runs is read in this sync too (a sync asked for meanwhile isn't queued).
+        // Each account in turn; a failing one doesn't stop the others. With nothing asked for (the
+        // background job), every account; otherwise the accounts asked for, including ones asked
+        // for while this sync runs (a sync asked for meanwhile isn't started separately).
+        val everyAccount = queue.value.isEmpty()
+        fun wanted(address: String) = everyAccount || address in queue.value
         val synced = mutableListOf<String>()
         val results = mutableListOf<Result>()
-        while (true) {
-            val address = settings.gmailAccounts.firstOrNull { it !in synced } ?: break
-            synced += address
-            results += syncAccount(address, several = settings.gmailAccounts.size > 1)
+        try {
+            while (true) {
+                val address = settings.gmailAccounts.firstOrNull { it !in synced && wanted(it) } ?: break
+                synced += address
+                currentAccount = address
+                results += syncAccount(address, several = settings.gmailAccounts.size > 1)
+                queue.update { it - address }
+            }
+        } finally {
+            currentAccount = null
+            queue.update { q -> q.filter { it in settings.gmailAccounts && it !in synced }.toSet() }
         }
         settings.lastEmailCheckAt = System.currentTimeMillis()
         // Emails stored without their body are re-read until every account has had a full pass.
-        if (settings.emailBodyRefreshPending && results.all { it.error == null }) settings.emailBodyRefreshPending = false
+        if (settings.emailBodyRefreshPending && settings.gmailAccounts.all { it in synced } && results.all { it.error == null }) {
+            settings.emailBodyRefreshPending = false
+        }
         // With several accounts, each error says which account it is about.
         val errors = results.mapIndexedNotNull { i, r -> r.error?.let { if (synced.size > 1) "${synced[i]}: $it" else it } }
         return Result(
@@ -167,7 +188,7 @@ class GmailImporter(
             val refresh = HashSet<String>()
             val refreshBodies = settings.emailBodyRefreshPending
             withRetries("search") { withMailbox(address, password) { folder ->
-                _progress.value = Progress(stage("Looking for bank alert emails…"))
+                show(stage("Looking for bank alert emails…"))
                 pending.clear()
                 refresh.clear()
                 scanned = 0
@@ -179,7 +200,7 @@ class GmailImporter(
                 val uids = folder as UIDFolder
                 for (msg in found) {
                     scanned++
-                    if (scanned % 100 == 0) _progress.value = Progress(stage("Checking emails"), scanned, found.size)
+                    if (scanned % 100 == 0) show(stage("Checking emails"), scanned, found.size)
                     val key = "email:" + messageKey(msg, folder)
                     if (!repo.messageAlreadyImported(key)) {
                         pending += uids.getUID(msg) to key
@@ -210,7 +231,7 @@ class GmailImporter(
                                 add(FetchProfile.Item.CONTENT_INFO)
                             })
                             for ((i, msg) in msgs.withIndex()) {
-                                _progress.value = Progress(stage("Reading emails"), next + i + 1, pending.size)
+                                show(stage("Reading emails"), next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
                                 if (ingest(msg, key, refresh = key in refresh)) added++
                             }
@@ -222,7 +243,7 @@ class GmailImporter(
                     val wait = RECONNECT_WAITS_SECONDS[reconnects++]
                     // Wait before logging in again: an instant retry fails the same way.
                     Log.w(TAG, "connection lost at ${next}/${pending.size} (${causes(e)}), reconnecting in ${wait}s ($reconnects)")
-                    _progress.value = Progress(stage("Gmail dropped the connection, trying again in ${wait}s"), next, pending.size)
+                    show(stage("Gmail dropped the connection, trying again in ${wait}s"), next, pending.size)
                     delay(wait * 1000L)
                 }
             }
@@ -271,7 +292,7 @@ class GmailImporter(
                 if (e is AuthenticationFailedException || !isConnectionLoss(e) || attempt >= 3) throw e
                 val wait = RECONNECT_WAITS_SECONDS[attempt++]
                 Log.w(TAG, "$what failed (${causes(e)}), retrying in ${wait}s")
-                _progress.value = Progress("Couldn't reach Gmail, trying again in ${wait}s")
+                show("Couldn't reach Gmail, trying again in ${wait}s")
                 delay(wait * 1000L)
             }
         }
@@ -374,6 +395,12 @@ class GmailImporter(
         /** The result of the last sync in this process, or null. */
         val lastSyncResult: Result? get() = lastResult
         private val _progress = MutableStateFlow<Progress?>(null)
+        private val queue = MutableStateFlow<Set<String>>(emptySet())
+        /** Accounts asked to be synced and not read yet. */
+        val queued: StateFlow<Set<String>> = queue.asStateFlow()
+
+        /** Asks the running or next sync to read these accounts. */
+        fun request(addresses: Collection<String>) = queue.update { it + addresses }
         /** The running sync's progress (app open, button or background job), or null when idle. */
         val progress: StateFlow<Progress?> = _progress.asStateFlow()
 
