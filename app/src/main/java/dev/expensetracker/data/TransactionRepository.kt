@@ -13,6 +13,7 @@ import dev.expensetracker.parser.ParsedTransaction
 import dev.expensetracker.parser.TransactionParser
 import dev.expensetracker.parser.TxnType
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.YearMonth
@@ -517,8 +518,11 @@ class TransactionRepository(private val db: AppDatabase) {
             val card = cardAccountFor(p.bank, p.cardLast4)
             if (card?.ownership == Ownership.NOT_MINE) return@withTransaction
             val statementDay = (p.statementDate ?: received).toEpochDay()
+            val dueDay = p.dueDate?.toEpochDay()
+            // The bank, CRED and Kiwi can each send the same bill: same card, and the same
+            // statement date or due date.
             val same = statements.getAll().firstOrNull { s ->
-                kotlin.math.abs(s.statementDate - statementDay) <= 3 &&
+                (kotlin.math.abs(s.statementDate - statementDay) <= 3 || (dueDay != null && s.dueDate == dueDay)) &&
                     (if (card != null) s.accountId == card.id else s.bank == p.bank.orEmpty() && s.last4 == p.cardLast4.orEmpty())
             }
             if (same != null) {
@@ -545,6 +549,52 @@ class TransactionRepository(private val db: AppDatabase) {
             )
         }
         return true
+    }
+
+    /**
+     * Reads the stored statements again with the current parser (bank, card, dates, amount), then
+     * merges ones that turn out to be the same bill. The user's marks are kept: a merged bill is
+     * paid if either was marked paid, and keeps an amount the user entered.
+     */
+    suspend fun repairStatements() = db.withTransaction {
+        val zone = ZoneId.systemDefault()
+        val fixed = statements.getAll().map { st ->
+            val near = if (st.statementDate > 0) LocalDate.ofEpochDay(st.statementDate) else LocalDate.now(zone)
+            val p = StatementParser.parse(st.rawText, null, near) ?: return@map st
+            val bank = p.bank ?: st.bank.ifEmpty { null }
+            val last4 = p.cardLast4 ?: st.last4.ifEmpty { null }
+            val card = cardAccountFor(bank, last4)
+            st.copy(
+                accountId = card?.id ?: st.accountId,
+                bank = bank.orEmpty(),
+                last4 = last4.orEmpty(),
+                statementDate = p.statementDate?.toEpochDay() ?: st.statementDate,
+                dueDate = p.dueDate?.toEpochDay() ?: st.dueDate,
+                totalDuePaise = p.totalDuePaise ?: st.totalDuePaise,
+            ).also { if (it != st) statements.update(it) }
+        }
+        val kept = ArrayList<CardStatement>()
+        for (st in fixed.sortedBy { it.id }) {
+            val same = kept.indexOfFirst { k ->
+                (if (k.accountId != null || st.accountId != null) k.accountId == st.accountId else k.bank == st.bank && k.last4 == st.last4) &&
+                    (kotlin.math.abs(k.statementDate - st.statementDate) <= 3 || (k.dueDate != null && k.dueDate == st.dueDate))
+            }
+            if (same < 0) { kept += st; continue }
+            val k = kept[same]
+            val merged = k.copy(
+                userPaid = k.userPaid || st.userPaid,
+                userTotalPaise = k.userTotalPaise ?: st.userTotalPaise,
+                totalDuePaise = k.totalDuePaise ?: st.totalDuePaise,
+                dueDate = k.dueDate ?: st.dueDate,
+                notifiedBefore = k.notifiedBefore || st.notifiedBefore,
+                notifiedDue = k.notifiedDue || st.notifiedDue,
+            )
+            kept[same] = merged
+            statements.update(merged)
+            // The duplicate's email stays known as a statement, so it isn't read as new again.
+            statements.delete(st.id)
+            markEmailRead(st.sourceKey)
+        }
     }
 
     /** Whether the email [key] was recorded as a statement, or as a transaction. */

@@ -128,4 +128,51 @@ class BillMatcherTest {
         assertEquals(listOf(201L), m[1])
         assertEquals(listOf(200L), m[2])
     }
+
+    // Bill reminders from bill-payment apps, as they arrive in Gmail (names left out).
+    private val credFederal = "Important : New bill for your Federal Bank card XXXX-1959 is here. Customer, your credit card bill for June " +
+        "has been generated Federal Bank •••• 1959 bill summary total amount due ₹11,152.73 minimum due ₹557.64 due date July 13, 2026 " +
+        "bill generated on Jun 24, 2026 pay before the due date Pay now paying on CRED comes with perks"
+    private val kiwiIcici = "Your ICICI Bank Credit Card Bill is due on 16-07-2026. Pay your bill effortlessly on Kiwi. The bill for your " +
+        "ICICI Bank Credit Card xxxx-3007 is here. Total amount due: ₹26984.61 Payment due date: 16-07-2026 1,575 HDFC Bank Pay now"
+
+    @Test fun credBillReminder() {
+        val s = StatementParser.parse(credFederal, "CRED <protect@cred.club>", LocalDate.of(2026, 6, 25))!!
+        assertEquals("Federal", s.bank)
+        assertEquals("1959", s.cardLast4)
+        assertEquals(1_115_273L, s.totalDuePaise)
+        assertEquals(LocalDate.of(2026, 7, 13), s.dueDate)
+        assertEquals(LocalDate.of(2026, 6, 24), s.statementDate)
+    }
+
+    @Test fun credBillReminderForEachBank() {
+        val hdfc = StatementParser.parse(
+            "Important : New smart statement for your HDFC Bank card XXXX-1537 is here. Customer, your credit card bill for June has been " +
+                "generated HDFC Bank •••• 1537 bill summary total amount due ₹2,719.00 minimum due ₹200.00 due date July 08, 2026 " +
+                "bill generated on Jun 17, 2026 paying on CRED",
+            "CRED <protect@cred.club>", LocalDate.of(2026, 6, 18),
+        )!!
+        assertEquals("HDFC", hdfc.bank)
+        assertEquals("1537", hdfc.cardLast4)
+        assertEquals(271_900L, hdfc.totalDuePaise)
+        assertEquals(LocalDate.of(2026, 7, 8), hdfc.dueDate)
+        assertEquals(LocalDate.of(2026, 6, 17), hdfc.statementDate)
+        val yes = StatementParser.parse(
+            "Important : New bill for your YES Bank card XXXX-1662 is here. Customer, your credit card bill for June has been generated " +
+                "YES Bank •••• 1662 bill summary total amount due ₹34,063.68 minimum due ₹681.27 due date July 10, 2026 " +
+                "bill generated on Jun 19, 2026 paying on CRED",
+            "CRED <protect@cred.club>", LocalDate.of(2026, 6, 20),
+        )!!
+        assertEquals("Yes Bank", yes.bank)
+        assertEquals("1662", yes.cardLast4)
+        assertEquals(LocalDate.of(2026, 7, 10), yes.dueDate)
+    }
+
+    @Test fun kiwiReminderTakesTheCardsBankNotAnOfferBanner() {
+        val s = StatementParser.parse(kiwiIcici, "Kiwi <hello@gokiwi.in>", LocalDate.of(2026, 6, 28))!!
+        assertEquals("ICICI", s.bank)
+        assertEquals("3007", s.cardLast4)
+        assertEquals(2_698_461L, s.totalDuePaise)
+        assertEquals(LocalDate.of(2026, 7, 16), s.dueDate)
+    }
 }

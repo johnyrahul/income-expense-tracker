@@ -41,11 +41,17 @@ class ExpenseTrackerApp : Application() {
                 repository.repairEmailTransactions()
                 settings.emailRepairVersion = EMAIL_REPAIR_VERSION
             }
+            if (settings.statementRepairVersion < STATEMENT_REPAIR_VERSION) {
+                repository.repairStatements()
+                settings.statementRepairVersion = STATEMENT_REPAIR_VERSION
+            }
         }
     }
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
         const val EMAIL_REPAIR_VERSION = 4
+        /** Bump to re-read stored card statements once after statement parser fixes. */
+        const val STATEMENT_REPAIR_VERSION = 1
     }
 }

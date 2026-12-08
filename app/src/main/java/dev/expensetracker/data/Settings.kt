@@ -169,6 +169,10 @@ class Settings(context: Context) {
         get() = prefs.getInt("email_repair_version", 0)
         set(v) = prefs.edit { putInt("email_repair_version", v) }
 
+    var statementRepairVersion: Int
+        get() = prefs.getInt("statement_repair_version", 0)
+        set(v) = prefs.edit { putInt("statement_repair_version", v) }
+
     var smsRepairVersion: Int
         get() = prefs.getInt("sms_repair_version", 0)
         set(v) = prefs.edit { putInt("sms_repair_version", v) }

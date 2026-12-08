@@ -81,4 +81,35 @@ class CardBillsTest {
         assertEquals(BillStatus.PAID, bill.status)
         assertEquals(Instant.ofEpochMilli(at(20)).atZone(zone).toLocalDate(), bill.statementDate)
     }
+
+    private val credIcici = "Important : New bill for your ICICI Bank card XXXX-3007 is here. Customer, your credit card bill for June has been " +
+        "generated ICICI Bank •••• 3007 bill summary total amount due ₹26,984.61 minimum due ₹17,160.00 due date July 16, 2026 " +
+        "bill generated on Jun 27, 2026 paying on CRED"
+    private val kiwiIcici = "Your ICICI Bank Credit Card Bill is due on 16-07-2026. Pay your bill effortlessly on Kiwi. The bill for your " +
+        "ICICI Bank Credit Card xxxx-3007 is here. Total amount due: ₹26984.61 Payment due date: 16-07-2026 1,575 HDFC Bank Pay now"
+
+    @Test fun credAndKiwiRemindersForOneBillAreOneBill() = runBlocking {
+        assertTrue(repo.ingestStatement(credIcici, "CRED <protect@cred.club>", at(28, 6), "email:<cred>"))
+        assertTrue(repo.ingestStatement(kiwiIcici, "Kiwi <hello@gokiwi.in>", at(5, 7), "email:<kiwi>"))
+        val s = db.statementDao().getAll().single()
+        assertEquals("ICICI", s.bank)
+        assertEquals("3007", s.last4)
+        assertEquals(LocalDate.of(2026, 6, 27).toEpochDay(), s.statementDate)
+        assertEquals(LocalDate.of(2026, 7, 16).toEpochDay(), s.dueDate)
+    }
+
+    @Test fun repairRereadsStoredStatementsAndMergesDuplicates() = runBlocking {
+        // As an earlier build stored them: no card digits, Kiwi's taken as HDFC, dates from the email.
+        val dao = db.statementDao()
+        dao.insert(CardStatement(sourceKey = "email:<cred>", accountId = null, bank = "ICICI", last4 = "", statementDate = LocalDate.of(2026, 6, 28).toEpochDay(), dueDate = null, totalDuePaise = 2_698_461L, rawText = credIcici))
+        dao.insert(CardStatement(sourceKey = "email:<kiwi>", accountId = null, bank = "HDFC", last4 = "", statementDate = LocalDate.of(2026, 7, 5).toEpochDay(), dueDate = null, totalDuePaise = 2_698_461L, rawText = kiwiIcici, userPaid = true))
+        repo.repairStatements()
+        val s = dao.getAll().single()
+        assertEquals("ICICI", s.bank)
+        assertEquals("3007", s.last4)
+        assertEquals(LocalDate.of(2026, 6, 27).toEpochDay(), s.statementDate)
+        assertEquals(LocalDate.of(2026, 7, 16).toEpochDay(), s.dueDate)
+        assertTrue("a mark on either copy is kept", s.userPaid)
+        assertTrue(repo.messageAlreadyImported("email:<kiwi>"))
+    }
 }
