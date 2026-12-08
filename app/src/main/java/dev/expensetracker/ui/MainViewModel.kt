@@ -439,6 +439,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = "Merged ${from.name} into ${into.name}"
     }
 
+    fun updateManual(txn: Txn, amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) =
+        viewModelScope.launch { repo.updateManual(txn, amountPaise, isIncome, category, merchant, note, accountId, timestamp) }
+
     fun addManual(amountPaise: Long, isIncome: Boolean, category: String, merchant: String, note: String, accountId: Long?, timestamp: Long) =
         viewModelScope.launch { repo.addManual(amountPaise, isIncome, category, merchant, note, accountId, timestamp) }
 
