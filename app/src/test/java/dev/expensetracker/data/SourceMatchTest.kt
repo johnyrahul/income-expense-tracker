@@ -48,6 +48,8 @@ class SourceMatchTest {
         val match = repo.sourceMatches.first().single()
         assertEquals(sms.id, match.txnId)
         assertEquals(Sources.EMAIL, match.source)
+        // The email's text is kept and shown on the SMS transaction.
+        assertEquals(swiggy, repo.observeMatchedEmailText(sms.id).first())
         // A later sync skips it without parsing it again.
         assertTrue(repo.messageAlreadyImported("email:<m1@hdfc>"))
 
@@ -62,5 +64,15 @@ class SourceMatchTest {
         assertTrue(repo.messageAlreadyImported("email:<offer@bank>"))
         repo.forgetReadEmails()
         assertFalse(repo.messageAlreadyImported("email:<offer@bank>"))
+    }
+
+    @Test fun matchSavedWithoutTextGetsItOnReRead() = runBlocking {
+        assertTrue(repo.ingestMessage(swiggy, "AD-HDFCBK", t0, Sources.SMS, "sms:AD-HDFCBK:b"))
+        val sms = db.txnDao().getBySource(Sources.SMS).single()
+        db.txnDao().addMatch(SourceMatch("email:<old@hdfc>", sms.id, Sources.EMAIL))
+        assertTrue(repo.emailBodyMissing("email:<old@hdfc>"))
+        assertTrue(repo.refreshEmailText("email:<old@hdfc>", swiggy, "alerts@hdfcbank.net"))
+        assertFalse(repo.emailBodyMissing("email:<old@hdfc>"))
+        assertEquals(swiggy, repo.observeMatchedEmailText(sms.id).first())
     }
 }

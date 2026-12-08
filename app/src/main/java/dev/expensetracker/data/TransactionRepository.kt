@@ -1,5 +1,6 @@
 package dev.expensetracker.data
 
+import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import dev.expensetracker.parser.AccountKind
 import dev.expensetracker.parser.Categorizer
@@ -48,6 +49,8 @@ class TransactionRepository(private val db: AppDatabase) {
      * some emails' bodies), which the user hasn't edited: worth reading again.
      */
     suspend fun emailBodyMissing(sourceKey: String): Boolean {
+        // An email that matched an SMS transaction, saved before the email's text was kept.
+        txns.getMatch(sourceKey)?.let { return it.source == Sources.EMAIL && it.text.isBlank() }
         val t = txns.getBySourceKey(sourceKey) ?: return false
         return t.source == Sources.EMAIL && !t.userSet && t.rawText.length < SHORT_EMAIL_TEXT
     }
@@ -57,6 +60,11 @@ class TransactionRepository(private val db: AppDatabase) {
      * user hasn't confirmed it, the category. Amount, date and account are kept.
      */
     suspend fun refreshEmailText(sourceKey: String, text: String, sender: String?): Boolean = db.withTransaction {
+        txns.getMatch(sourceKey)?.let { m ->
+            if (m.text.isNotBlank()) return@withTransaction false
+            txns.setMatchText(sourceKey, text)
+            return@withTransaction true
+        }
         val t = txns.getBySourceKey(sourceKey) ?: return@withTransaction false
         if (t.userSet || t.source != Sources.EMAIL || text.length <= t.rawText.length) return@withTransaction false
         val parsed = TransactionParser.parse(text, sender) ?: return@withTransaction false
@@ -86,6 +94,14 @@ class TransactionRepository(private val db: AppDatabase) {
     val sourceMatches = txns.observeMatches()
 
     /**
+     * The text of an email that reported the same payment as transaction [txnId] (e.g. one
+     * imported from SMS), or "" if none. Email alerts carry more detail, so it's shown first.
+     */
+    fun observeMatchedEmailText(txnId: Long) = txns.observeMatchesFor(txnId).map { ms ->
+        ms.firstOrNull { it.source == Sources.EMAIL && it.text.isNotBlank() }?.text.orEmpty()
+    }
+
+    /**
      * Parses a bank SMS/email and stores it. Returns true when a new transaction was added.
      * Skips non-transactions, messages seen before, and the same payment reported by both SMS and email.
      */
@@ -102,7 +118,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 ?: findDuplicate(parsed, account?.id, timestamp, source, sourceKey, text)
             if (same != null) {
                 // Already recorded (e.g. by SMS): note that this source saw it too.
-                txns.addMatch(SourceMatch(sourceKey, same.id, source))
+                txns.addMatch(SourceMatch(sourceKey, same.id, source, text))
                 // A bill first seen as an app receipt was paid from this bank account or card.
                 if (!parsed.isAppReceipt && account != null && !same.userSet && same.accountId in appReceiptAccountIds()) {
                     txns.update(same.copy(accountId = account.id, mode = parsed.mode.name))

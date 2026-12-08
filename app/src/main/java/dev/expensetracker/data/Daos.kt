@@ -141,6 +141,15 @@ interface TxnDao {
     @Query("SELECT * FROM source_matches")
     fun observeMatches(): kotlinx.coroutines.flow.Flow<List<SourceMatch>>
 
+    @Query("SELECT * FROM source_matches WHERE txnId = :txnId")
+    fun observeMatchesFor(txnId: Long): Flow<List<SourceMatch>>
+
+    @Query("SELECT * FROM source_matches WHERE sourceKey = :key")
+    suspend fun getMatch(key: String): SourceMatch?
+
+    @Query("UPDATE source_matches SET text = :text WHERE sourceKey = :key")
+    suspend fun setMatchText(key: String, text: String)
+
     @Query("SELECT * FROM transactions WHERE needsReview = 1")
     suspend fun getNeedsReview(): List<Txn>
 

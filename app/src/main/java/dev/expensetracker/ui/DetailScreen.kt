@@ -34,15 +34,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.expensetracker.data.Sources
 import dev.expensetracker.parser.Categorizer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
     val item by remember(id) { vm.observe(id) }.collectAsState(initial = null)
+    val matchedEmail by remember(id) { vm.observeMatchedEmailText(id) }.collectAsState(initial = "")
     var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -121,9 +124,22 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit) {
                 TextButton(onClick = { vm.saveNote(t, note) }) { Text("Save note") }
             }
 
-            if (t.rawText.isNotBlank()) {
+            // Email first: when Gmail reported the same payment as an SMS, show the email's
+            // text (more detail), with the SMS below it.
+            val emailText = if (t.source == Sources.EMAIL) t.rawText else matchedEmail
+            if (emailText.isNotBlank()) {
                 HorizontalDivider()
-                Text("Original message", style = MaterialTheme.typography.titleSmall)
+                Text("Email", style = MaterialTheme.typography.titleSmall)
+                SelectionContainer {
+                    Text(emailText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("emailText"))
+                }
+            }
+            if (t.rawText.isNotBlank() && t.source != Sources.EMAIL) {
+                HorizontalDivider()
+                Text(
+                    if (t.source == Sources.SMS) "SMS" else "Original message",
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 SelectionContainer {
                     Text(t.rawText, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 }
