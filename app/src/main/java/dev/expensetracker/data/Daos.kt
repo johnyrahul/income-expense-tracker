@@ -147,6 +147,10 @@ interface TxnDao {
     @Query("SELECT * FROM source_matches WHERE sourceKey = :key")
     suspend fun getMatch(key: String): SourceMatch?
 
+    /** Whether an alert from [source] was already matched to transaction [txnId]. */
+    @Query("SELECT EXISTS(SELECT 1 FROM source_matches WHERE txnId = :txnId AND source = :source)")
+    suspend fun hasMatchFrom(txnId: Long, source: String): Boolean
+
     @Query("UPDATE source_matches SET text = :text WHERE sourceKey = :key")
     suspend fun setMatchText(key: String, text: String)
 

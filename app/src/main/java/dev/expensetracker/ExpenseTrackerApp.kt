@@ -32,6 +32,12 @@ class ExpenseTrackerApp : Application() {
         if (settings.emailRepairVersion < EMAIL_REPAIR_VERSION) {
             appScope.launch {
                 repository.repairEmailTransactions()
+                // Version 4: merge Gmail alerts that duplicate an SMS transaction (late emails,
+                // cards without digits in the SMS).
+                if (settings.emailRepairVersion < 4) {
+                    val merged = repository.mergeEmailDuplicatesOfSms()
+                    android.util.Log.i("ExpenseTracker", "merged $merged email duplicates of SMS transactions")
+                }
                 settings.emailRepairVersion = EMAIL_REPAIR_VERSION
             }
         }
@@ -39,6 +45,6 @@ class ExpenseTrackerApp : Application() {
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
-        const val EMAIL_REPAIR_VERSION = 3
+        const val EMAIL_REPAIR_VERSION = 4
     }
 }
