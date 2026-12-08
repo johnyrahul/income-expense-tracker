@@ -100,6 +100,10 @@ class TransactionRepository(private val db: AppDatabase) {
             if (same != null) {
                 // Already recorded (e.g. by SMS): note that this source saw it too.
                 txns.addMatch(SourceMatch(sourceKey, same.id, source))
+                // A bill first seen as an app receipt was paid from this bank account or card.
+                if (!parsed.isAppReceipt && account != null && !same.userSet && same.accountId in appReceiptAccountIds()) {
+                    txns.update(same.copy(accountId = account.id, mode = parsed.mode.name))
+                }
                 return@withTransaction false
             }
             val (category, confident) = categorize(parsed, text)
@@ -141,9 +145,12 @@ class TransactionRepository(private val db: AppDatabase) {
         // Card spends are expenses; only a card's payment-received credit pairs (as a bill payment).
         val cardIds = all.filter { it.kind == AccountKinds.CREDIT_CARD }.map { it.id }.toSet()
         if (t.accountId in cardIds) return
+        // A bill paid from an app's balance is spending, never one side of a transfer.
+        val receiptIds = all.filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
+        if (t.accountId in receiptIds) return
         val near = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
             .filter {
-                !it.userSet && it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine && it.accountId !in cardIds &&
+                !it.userSet && it.accountId != null && it.accountId != t.accountId && it.accountId !in notMine && it.accountId !in cardIds && it.accountId !in receiptIds &&
                     it.category !in Categorizer.NON_SPEND_CATEGORIES
             }
         val match = near.filter { other ->
@@ -222,9 +229,19 @@ class TransactionRepository(private val db: AppDatabase) {
      */
     private suspend fun findDuplicate(p: ParsedTransaction, accountId: Long?, timestamp: Long, source: String, sourceKey: String, text: String): Txn? {
         val window = 30 * 60 * 1000L
-        return txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - window, timestamp + window)
+        txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - window, timestamp + window)
             .firstOrNull { c -> c.sourceKey != sourceKey && isSamePayment(c, accountId, source, sourceKey, text) }
+            ?.let { return it }
+        // A bill-pay app's receipt and the bank or card alert for the same bill: one payment.
+        val receiptIds = appReceiptAccountIds()
+        return txns.findNear(p.amountPaise, p.type == TxnType.CREDIT, timestamp - RECEIPT_WINDOW, timestamp + RECEIPT_WINDOW)
+            .filter { it.sourceKey != sourceKey }
+            .firstOrNull { c -> p.isAppReceipt != (c.accountId in receiptIds) }
     }
+
+    /** Wallets that stand for a bill-pay app's receipts (Amazon Pay). */
+    private suspend fun appReceiptAccountIds(): Set<Long> =
+        accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
 
     private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
@@ -493,6 +510,8 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val SHORT_EMAIL_TEXT = 200
 
         private const val DAY = 24 * 60 * 60 * 1000L
+        /** How far apart a bill-pay app's receipt and the bank's alert for that bill can be. */
+        private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
         private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")

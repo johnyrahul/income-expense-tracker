@@ -173,9 +173,39 @@ object TransactionParser {
         .replace(SECURITY_ADVICE, " ")
         .replace(Regex("""\s+"""), " ").trim()
 
+    const val AMAZON_PAY = "Amazon Pay"
+    private val AMAZON_PAY_SENDER = Regex("""@amazonpay\.in$""", RegexOption.IGNORE_CASE)
+    private val BILL_PAID = Regex("""\bbill payment of .{1,40}? is successful\b""", RegexOption.IGNORE_CASE)
+    private val PAID_AMOUNT = Regex("""\bpaid amount\s*(?:rs\.?|inr|₹)\s*$NUM""", RegexOption.IGNORE_CASE)
+    private val PAID_TO = Regex("""\bpaid to\s+(.{2,60}?)\s+payment details\b""", RegexOption.IGNORE_CASE)
+    private val BBPS_REF = Regex("""\bbharat connect reference number\s*([A-Za-z0-9]{6,})""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Amazon Pay's "Your bill payment of Electricity is successful" receipt (its HTML copy; the
+     * plain-text copy can wrongly say the payment failed). Reminders and failures aren't payments.
+     */
+    private fun parseAmazonPayBill(rawText: String): ParsedTransaction? {
+        val text = rawText.replace(Regex("""\s+"""), " ")
+        if (!BILL_PAID.containsMatchIn(text)) return null
+        val amount = PAID_AMOUNT.find(text)?.groupValues?.get(1)?.let(::toPaise)?.takeIf { it > 0 } ?: return null
+        return ParsedTransaction(
+            amountPaise = amount,
+            type = TxnType.DEBIT,
+            merchant = PAID_TO.find(text)?.groupValues?.get(1)?.trim(),
+            accountLast4 = null,
+            accountKind = AccountKind.WALLET,
+            bank = AMAZON_PAY,
+            mode = PaymentMode.OTHER,
+            balancePaise = null,
+            reference = BBPS_REF.find(text)?.groupValues?.get(1),
+            isAppReceipt = true,
+        )
+    }
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
+        if (sender != null && AMAZON_PAY_SENDER.containsMatchIn(sender)) return parseAmazonPayBill(rawText)
         val text = stripBoilerplate(rawText)
         if (text.isEmpty()) return null
         if (IGNORE_PATTERNS.any { it.containsMatchIn(text) }) return null

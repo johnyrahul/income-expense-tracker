@@ -389,4 +389,31 @@ class EmailAlertsTest {
         assertEquals(PaymentMode.UPI, t.mode)
         assertEquals("1234", t.accountLast4)
     }
+
+    // --- Bill-pay app receipts ------------------------------------------------------------------------
+
+    @Test fun amazonPayBillReceiptIsAWalletBill() {
+        val text = "Your Electricity bill payment for Rs.220.00 is successful. Hi Customer, Your bill payment of Electricity is successful. " +
+            "Paid to Kerala Electricity Payment Details Amount ₹220 Convenience fee ₹0 Paid Amount ₹220.00 Order Id 403-0000000-0000000 " +
+            "Subscriber Id 1100000000000 Bharat Connect Reference Number AZ0163350858500000 Order date 01 December 2026"
+        val t = parse(text, "no-reply@amazonpay.in")
+        assertEquals(220_00L, t.amountPaise)
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals("Kerala Electricity", t.merchant)
+        assertEquals(AccountKind.WALLET, t.accountKind)
+        assertEquals(TransactionParser.AMAZON_PAY, t.bank)
+        assertTrue(t.isAppReceipt)
+        assertEquals(CategoryGuess("Bills & Utilities", true), Categorizer.categorize(t, text))
+    }
+
+    @Test fun amazonPayFailuresAndRemindersAreIgnored() {
+        assertNull(TransactionParser.parse(
+            "Your Electricity bill payment for Rs.220.00 is successful. Hi Customer, We are sorry that your Electricity bill payment for Rs.220.00 has failed.",
+            "no-reply@amazonpay.in",
+        ))
+        assertNull(TransactionParser.parse(
+            "Payment Reminder. Hi Customer, Your electricity bill payment is due on 11 Dec 2026. Due for Amount Kerala State Electricity Board Ltd. ₹ 220.00",
+            "no-reply@amazonpay.in",
+        ))
+    }
 }
