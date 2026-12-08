@@ -501,4 +501,13 @@ class EmailAlertsTest {
         assertNull(TransactionParser.parse(cred, TransactionParser.knownSenderOf(cred)))
         assertNull(TransactionParser.knownSenderOf("Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26"))
     }
+
+    @Test fun axisCardEmailNamesTheMerchant() {
+        val text = "INR 190 spent on credit card no. XX1234. Dear Customer, Here's the summary of your Axis Bank Credit Card Transaction: " +
+            "Transaction Amount: INR 190 Merchant Name: ACME FOODS Axis Bank Credit Card No. XX1234 Date & Time: 07-12-2026, 21:54:24 IST " +
+            "Available Limit*: INR 1000.00 *The information above includes the available and total credit limit. Always open to help you. Regards, Axis Bank Ltd."
+        val txn = TransactionParser.parse(text, "alerts@axis.bank.in")!!
+        assertEquals("ACME FOODS", txn.merchant)
+        assertEquals(19000L, txn.amountPaise)
+    }
 }

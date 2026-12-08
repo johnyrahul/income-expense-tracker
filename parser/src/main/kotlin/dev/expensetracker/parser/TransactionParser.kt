@@ -111,6 +111,8 @@ object TransactionParser {
     private val DEBIT_PAYEE = listOf(
         // Scapia: "... Amount ₹150.00 Merchant Nair Store You can view ..." / "... Merchant Swiggy Not you?".
         Regex("""\bamount\s*(?:rs\.?|inr|₹)\s*[\d,.]+\s+merchant\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+(?:you can view|not you)\b""", RegexOption.IGNORE_CASE),
+        // Axis card email: "Merchant Name: DREAMPLUG T Axis Bank Credit Card No. XX1234".
+        Regex("""\bmerchant name\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\s+(?:[A-Za-z]+ bank (?:credit|debit) card|card no|date)\b""", RegexOption.IGNORE_CASE),
         // RuPay card on UPI: "spent on YES BANK Card X1662 @UPI_C M MEDICALS 27-07-2026 05:23:50 pm".
         Regex("""@upi_([A-Za-z0-9][A-Za-z0-9&' .\-]{1,50}?)\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}""", RegexOption.IGNORE_CASE),
         // "ACH-DR-BD-BSE Limited-TXVN": payee, then a short reference code.
@@ -160,7 +162,7 @@ object TransactionParser {
      * or an OTP message.
      */
     private val FOOTER = Regex(
-        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\bp\.\s?s\.\s).*""",
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\*the information above includes|always open to help you|\bp\.\s?s\.\s).*""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 

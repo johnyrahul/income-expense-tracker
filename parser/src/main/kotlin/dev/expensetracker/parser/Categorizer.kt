@@ -129,9 +129,11 @@ object Categorizer {
 
         // Card spends (including RuPay cards on UPI) go to a merchant, never a personal transfer.
         if (txn.accountKind == AccountKind.CREDIT_CARD) {
-            // A card on UPI paying a person's name is a small shop's QR code: a small one is surely that.
-            if (txn.type == TxnType.DEBIT && txn.mode == PaymentMode.UPI && looksLikePerson(txn.merchant)) {
-                return CategoryGuess(LOCAL_SHOP, confident = txn.amountPaise < SMALL_SHOP_PAISE)
+            // A card paying a person's name is a small shop's QR code: a small one on UPI is surely
+            // that. Some card alerts don't say UPI (Scapia's), but a cut-short business name
+            // ("DREAMPLUG T") also looks like a person's there, so ask (the answer is remembered).
+            if (txn.type == TxnType.DEBIT && looksLikePerson(txn.merchant)) {
+                return CategoryGuess(LOCAL_SHOP, confident = txn.mode == PaymentMode.UPI && txn.amountPaise < SMALL_SHOP_PAISE)
             }
             return CategoryGuess(OTHER, confident = false)
         }

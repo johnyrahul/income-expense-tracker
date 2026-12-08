@@ -58,4 +58,15 @@ class CategorizerTest {
         assertTrue(Categorizer.LENDING in Categorizer.EXPENSE_CATEGORIES)
         assertTrue(Categorizer.LENDING in Categorizer.INCOME_CATEGORIES)
     }
+
+    @Test fun aCardPaymentToAPersonsNameIsALocalShop() {
+        // A RuPay card alert that names the payee but not UPI.
+        val text = "Your transaction was successful. Your payment on 06-12-2026 at 12:37 PM using your Bank RuPay Credit Card ending in 1234 has been successfully processed. Amount ₹200.00 Merchant Ravi K S Not you?"
+        val txn = TransactionParser.parse(text, "cards@bank.example")!!
+        assertEquals(PaymentMode.CARD, txn.mode)
+        val guess = Categorizer.categorize(txn, text)
+        assertEquals(Categorizer.LOCAL_SHOP, guess.category)
+        // Without UPI in the alert it could be a cut-short business name: asked once.
+        assertFalse(guess.confident)
+    }
 }
