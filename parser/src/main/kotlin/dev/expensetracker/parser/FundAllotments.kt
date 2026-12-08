@@ -35,7 +35,7 @@ object FundAllotments {
     fun parse(text: String): FundAllotment? {
         if (!ALLOTTED.containsMatchIn(text)) return null
         val m = SCHEME.find(text) ?: return null
-        val amount = TransactionParser.toPaise(m.groupValues[3])
+        val amount = TransactionParser.toPaise(m.groupValues[3]) ?: return null
         if (amount <= 0) return null
         val fund = tidy(m.groupValues[1]).ifBlank { return null }
         return FundAllotment(
