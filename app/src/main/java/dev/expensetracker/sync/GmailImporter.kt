@@ -373,6 +373,8 @@ class GmailImporter(
         private val SUBJECT_WORDS = listOf(
             "debited", "credited", "debit", "credit", "transaction", "txn", "spent", "payment", "alert",
             "upi", "withdraw", "purchase", "refund", "received", "statement",
+            // Brokers' fund order confirmations, which name the fund a SIP debit bought.
+            "order sent to amc", "investment successful", "investments are successful",
         )
 
         /** Parts of bank and card issuer sender addresses (matched anywhere in From). */
