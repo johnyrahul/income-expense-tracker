@@ -75,4 +75,21 @@ class SourceMatchTest {
         assertFalse(repo.emailBodyMissing("email:<old@hdfc>"))
         assertEquals(swiggy, repo.observeMatchedEmailText(sms.id).first())
     }
+
+    @Test fun addOnAlertsInTwoMailboxesAreOnePayment() = runBlocking {
+        // The card holder's copy, in their Gmail.
+        val holder = "Your add-on made a transaction. Alex made a transaction on their add-on Bank Federal Credit Card on 2026-12-08 15:50:59 " +
+            "Amount ₹245.00 Merchant Acme Bakery You can view the complete transaction history anytime on the app."
+        // The add-on holder's own alert, in their Gmail (another Message-ID).
+        val addOn = "Your transaction was successful. Your payment on 08-12-2026 at 03:50 PM using your Bank Federal RuPay Credit Card ending in 4321 " +
+            "has been successfully processed. Amount ₹245.00 Merchant Acme Bakery Not you?"
+        assertTrue(repo.ingestMessage(holder, "cards@federalbank.co.in", t0, Sources.EMAIL, "email:<a@fed>"))
+        assertFalse(repo.ingestMessage(addOn, "cards@federalbank.co.in", t0 + 20_000, Sources.EMAIL, "email:<b@fed>"))
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
+
+        // Another ₹245 at the same shop ten minutes later is a second payment.
+        val later = addOn.replace("03:50 PM", "04:00 PM")
+        assertTrue(repo.ingestMessage(later, "cards@federalbank.co.in", t0 + 600_000, Sources.EMAIL, "email:<c@fed>"))
+        assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
 }

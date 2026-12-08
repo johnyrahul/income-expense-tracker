@@ -279,7 +279,7 @@ class TransactionRepository(private val db: AppDatabase) {
     private suspend fun appReceiptAccountIds(): Set<Long> =
         accounts.getAll().filter { it.bank == TransactionParser.AMAZON_PAY && it.kind == AccountKinds.WALLET }.map { it.id }.toSet()
 
-    private fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
+    private suspend fun isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
         if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
         // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
         // the times differ, e.g. several same-amount SIP debits a few seconds apart.
@@ -287,6 +287,18 @@ class TransactionRepository(private val db: AppDatabase) {
         val otherTime = TIME_IN_TEXT.find(c.rawText)?.value
         if (ownTime != null && otherTime != null && ownTime != otherTime) return false
         val sameAccount = c.accountId == accountId || c.accountId == null || accountId == null
+        // Alerts that give the payment's date and time to the minute, in any format, are the same
+        // payment when those match: e.g. a card holder's "your add-on made a transaction ... on
+        // 2026-12-08 15:50:59" and the add-on holder's own "your payment on 08-12-2026 at 03:50 PM",
+        // each arriving in its own Gmail account. The two may name different cards of one bank (the
+        // main card, unnumbered, and the add-on's number).
+        val ownMinute = minuteIn(text)
+        val otherMinute = minuteIn(c.rawText)
+        if (ownMinute != null && otherMinute != null && kotlin.math.abs(ownMinute - otherMinute) <= 1 &&
+            (sameAccount || accounts.get(c.accountId!!)?.bank == accounts.get(accountId!!)?.bank)
+        ) {
+            return true
+        }
         val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
         return sameAccount && otherSender
     }
@@ -568,6 +580,19 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
+        private val ISO_DATE_TIME = Regex("""\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\b""")
+        private val DATE_AT_TIME = Regex("""\b(\d{2})-(\d{2})-(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([ap]m)\b""", RegexOption.IGNORE_CASE)
+
+        /** The payment's date and time named in an alert, in minutes since 1970 (no time zone), or null. */
+        internal fun minuteIn(text: String): Long? {
+            val dt = ISO_DATE_TIME.find(text)?.destructured?.let { (y, mo, d, h, mi) ->
+                runCatching { java.time.LocalDateTime.of(y.toInt(), mo.toInt(), d.toInt(), h.toInt(), mi.toInt()) }.getOrNull()
+            } ?: DATE_AT_TIME.find(text)?.destructured?.let { (d, mo, y, h, mi, ampm) ->
+                val hour = h.toInt() % 12 + if (ampm.equals("pm", ignoreCase = true)) 12 else 0
+                runCatching { java.time.LocalDateTime.of(y.toInt(), mo.toInt(), d.toInt(), hour, mi.toInt()) }.getOrNull()
+            } ?: return null
+            return dt.toEpochSecond(java.time.ZoneOffset.UTC) / 60
+        }
         private val TRANSFER_MODES = setOf("UPI", "IMPS", "NEFT", "RTGS", "NET_BANKING", "OTHER")
 
         /** Lowercase letters and digits only, so invisible spacing differences don't matter. */
