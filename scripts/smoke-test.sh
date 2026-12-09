@@ -107,15 +107,19 @@ scroll_to() {
 wait_for "₹85,000"
 wait_for "₹1,824"
 
+# Budget tab: set a limit on a category with spending, see it in this month and the last 6 months.
+open_screen "tabBudget" "budgetTab"; shot 3b-budget; alive "budget tab"
+# The first "Set limit" is the biggest spend without a limit (Shopping).
+open_screen "Set limit" "budgetAmount"; shot 3b1-budget-sheet
+tap_desc "budgetAmount"; adb shell input text "1000"; sleep 1
+# Done on the keyboard hides it, so Save is on screen.
+adb shell input keyevent KEYCODE_ENTER; sleep 1
+open_screen "saveBudget" "Category limits"; wait_for "budgetSummary"; shot 3b2-budget-set; alive "budget set"
+open_screen "Last 6 months" "budgetTable"; shot 3b3-budget-history; alive "budget history"
+open_screen "This month" "budgetSummary"
+open_screen "tabOverview" "cardSpent"
+
 open_screen "Settings" "Gmail"; shot 2-settings; alive "settings"
-# Budgets moved into Settings.
-scroll_to "openBudgets"
-open_screen "openBudgets" "addBudget"; shot 3b-budget; alive "budget"
-# Back to the overview, then Settings again (opens scrolled to the top, where Appearance is).
-adb shell input keyevent KEYCODE_BACK; sleep 2
-adb shell input keyevent KEYCODE_BACK; sleep 2
-wait_for "cardSpent"
-open_screen "Settings" "Gmail"
 # Appearance: switch to dark, look at the overview, then back to the phone's setting.
 open_screen "themeDark" "Gmail"; alive "dark theme"
 adb shell input keyevent KEYCODE_BACK; sleep 2

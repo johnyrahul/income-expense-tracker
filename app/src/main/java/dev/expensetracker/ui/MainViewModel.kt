@@ -36,24 +36,6 @@ import java.time.YearMonth
 
 data class CategoryTotal(val category: String, val totalPaise: Long)
 
-/** One budget head for a month: its limit (null when only spent, not budgeted) and what was spent. */
-data class BudgetLine(val category: String, val limitPaise: Long?, val spentPaise: Long, val oneMonthOnly: Boolean) {
-    val overPaise: Long get() = limitPaise?.let { spentPaise - it } ?: 0
-    val isOver: Boolean get() = limitPaise != null && spentPaise > limitPaise
-}
-
-data class BudgetMonth(
-    val month: YearMonth,
-    /** Budgeted heads, most overspent first. */
-    val lines: List<BudgetLine> = emptyList(),
-    /** Spending in categories without a budget. */
-    val unbudgeted: List<CategoryTotal> = emptyList(),
-) {
-    val limitPaise: Long get() = lines.sumOf { it.limitPaise ?: 0 }
-    val spentInBudgetPaise: Long get() = lines.sumOf { it.spentPaise }
-    val overCount: Int get() = lines.count { it.isOver }
-}
-
 data class MonthSummary(
     val month: YearMonth,
     val incomePaise: Long = 0,
@@ -84,7 +66,7 @@ data class Overview(
 }
 
 /** The bottom tabs of the main screen. */
-enum class HomeTab { OVERVIEW, CATEGORIES, TRANSACTIONS }
+enum class HomeTab { OVERVIEW, CATEGORIES, TRANSACTIONS, BUDGET }
 
 /** The filter chips of the Transactions tab. */
 enum class TxnFilter(val label: String, val tag: String) {
@@ -348,35 +330,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Budgets ----
 
-    /** Spending per category in a list of transactions (own accounts, no transfers or card bills). */
-    private fun spendByCategory(list: List<TxnWithAccount>): Map<String, Long> =
-        list.filter {
-            !it.txn.isIncome && it.account?.ownership != Ownership.NOT_MINE &&
-                it.txn.category !in Categorizer.NON_SPEND_CATEGORIES
-        }.groupBy { it.txn.category }.mapValues { (_, items) -> items.sumOf { it.txn.amountPaise } }
-
-    /** Limits that apply in [month]: every-month ones, overridden by ones set for that month. */
-    private fun limitsFor(budgets: List<dev.expensetracker.data.Budget>, month: YearMonth): Map<String, Pair<Long, Boolean>> {
-        val key = month.toString()
-        val every = budgets.filter { it.month.isEmpty() }.associate { it.category to (it.amountPaise to false) }
-        val only = budgets.filter { it.month == key }.associate { it.category to (it.amountPaise to true) }
-        return every + only
-    }
-
-    private fun budgetMonth(month: YearMonth, list: List<TxnWithAccount>, budgets: List<dev.expensetracker.data.Budget>): BudgetMonth {
-        val spent = spendByCategory(list)
-        val limits = limitsFor(budgets, month)
-        val lines = limits.map { (c, l) -> BudgetLine(c, l.first, spent[c] ?: 0, l.second) }
-            .sortedWith(compareByDescending<BudgetLine> { it.isOver }.thenByDescending { it.overPaise })
-        val unbudgeted = spent.filterKeys { it !in limits }.map { (c, v) -> CategoryTotal(c, v) }.sortedByDescending { it.totalPaise }
-        return BudgetMonth(month, lines, unbudgeted)
-    }
-
     val budget: StateFlow<BudgetMonth> = combine(
         _month.flatMapLatest { m -> repo.month(m) },
         _month,
         repo.budgets,
-    ) { list, m, budgets -> budgetMonth(m, list, budgets) }
+    ) { list, m, budgets -> Budgets.month(m, list, budgets) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, BudgetMonth(YearMonth.now()))
 
     /** The six months up to the selected one, oldest first, for the budget history. */
@@ -385,11 +343,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _month,
         repo.budgets,
     ) { list, m, budgets ->
-        (5 downTo 0).map { back ->
-            val month = m.minusMonths(back.toLong())
-            budgetMonth(month, list.filter { YearMonth.from(java.time.Instant.ofEpochMilli(it.txn.timestamp).atZone(java.time.ZoneId.systemDefault())) == month }, budgets)
-        }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        Budgets.months((5 downTo 0).map { m.minusMonths(it.toLong()) }, list, budgets)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The Budget tab's view: this month, or the last 6 months. */
+    private val _budgetHistoryView = MutableStateFlow(false)
+    val budgetHistoryView: StateFlow<Boolean> = _budgetHistoryView.asStateFlow()
+    fun showBudgetHistory(on: Boolean) { _budgetHistoryView.value = on }
+
+    /** A cell of the history table: that month's spending in that category. */
+    fun openBudgetCell(category: String, month: YearMonth) {
+        showMonth(month)
+        openTransactions(TxnFilter.SPENT, category)
+    }
+
+    private val _budgetAlerts = MutableStateFlow(settings.budgetAlertsEnabled)
+    val budgetAlerts: StateFlow<Boolean> = _budgetAlerts.asStateFlow()
+    fun setBudgetAlerts(on: Boolean) {
+        settings.budgetAlertsEnabled = on
+        _budgetAlerts.value = on
+    }
 
     fun setBudget(category: String, amountPaise: Long, onlyThisMonth: Boolean) = viewModelScope.launch {
         repo.setBudget(category, amountPaise, if (onlyThisMonth) _month.value else null)

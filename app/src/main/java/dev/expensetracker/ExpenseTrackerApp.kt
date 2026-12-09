@@ -29,6 +29,7 @@ class ExpenseTrackerApp : Application() {
         SyncWorker.schedule(this)
         BillReminder.createChannel(this)
         BillReminder.schedule(this)
+        dev.expensetracker.reminder.BudgetReminder.createChannel(this)
         // After parser fixes, re-read the Gmail alerts already imported once.
         appScope.launch { Maintenance(repository, settings).run() }
     }

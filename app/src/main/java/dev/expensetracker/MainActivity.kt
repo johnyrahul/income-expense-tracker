@@ -34,7 +34,8 @@ import dev.expensetracker.ui.MainViewModel
 import dev.expensetracker.ui.ReviewScreen
 import dev.expensetracker.ui.SettingsScreen
 import dev.expensetracker.ui.AccountsScreen
-import dev.expensetracker.ui.BudgetScreen
+import dev.expensetracker.ui.HomeTab
+import dev.expensetracker.reminder.BudgetReminder
 import dev.expensetracker.ui.HomeScreen
 import dev.expensetracker.ui.CardBillsScreen
 import dev.expensetracker.reminder.BillReminder
@@ -48,6 +49,8 @@ class MainActivity : FragmentActivity() {
     private val openAddCash = MutableStateFlow(false)
     /** Set when opened from a card bill reminder. */
     private val openBills = MutableStateFlow(false)
+    /** Set when opened from a budget alert. */
+    private val openBudget = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +66,14 @@ class MainActivity : FragmentActivity() {
                     if (addCash) {
                         nav.navigate("add") { launchSingleTop = true }
                         openAddCash.value = false
+                    }
+                }
+                val budgetTab by openBudget.collectAsStateWithLifecycle()
+                LaunchedEffect(budgetTab) {
+                    if (budgetTab) {
+                        nav.popBackStack("summary", inclusive = false)
+                        vm.showTab(HomeTab.BUDGET)
+                        openBudget.value = false
                     }
                 }
                 val bills by openBills.collectAsStateWithLifecycle()
@@ -114,6 +125,10 @@ class MainActivity : FragmentActivity() {
         if (intent?.getBooleanExtra(CashReminder.EXTRA_ADD_CASH, false) == true) {
             intent.removeExtra(CashReminder.EXTRA_ADD_CASH)
             openAddCash.value = true
+        }
+        if (intent?.getBooleanExtra(BudgetReminder.EXTRA_OPEN_BUDGET, false) == true) {
+            intent.removeExtra(BudgetReminder.EXTRA_OPEN_BUDGET)
+            openBudget.value = true
         }
         if (intent?.getBooleanExtra(BillReminder.EXTRA_OPEN_BILLS, false) == true) {
             intent.removeExtra(BillReminder.EXTRA_OPEN_BILLS)
@@ -171,10 +186,8 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 snackbar,
                 onBack = { nav.popBackStack() },
                 onAccounts = { nav.navigate("accounts") },
-                onBudget = { nav.navigate("budget") },
             )
         }
         composable("accounts") { AccountsScreen(vm, onBack = { nav.popBackStack() }) }
-        composable("budget") { BudgetScreen(vm, onBack = { nav.popBackStack() }) }
     }
 }
