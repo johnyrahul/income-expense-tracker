@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -105,7 +109,7 @@ fun <T> Picker(
 }
 
 @Composable
-fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
+fun TxnRow(item: TxnWithAccount, showPaidWith: Boolean = false, onClick: () -> Unit) {
     val t = item.txn
     val catColor = categoryColor(t.category)
     Row(
@@ -143,6 +147,8 @@ fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
                     } else null
                 }
                 platform?.let { PlatformBadge(it) }
+                val paidWith = if (showPaidWith) PaidWith.paidWithOf(item.account) else null
+                if (paidWith != null) PaidWithBadge(item.account!!.name, paidWith)
                 Text(
                     t.category,
                     style = MaterialTheme.typography.bodySmall,
@@ -150,7 +156,7 @@ fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
-                item.account?.name?.let {
+                item.account?.name?.takeIf { paidWith == null }?.let {
                     Text(
                         "· $it",
                         style = MaterialTheme.typography.bodySmall,
@@ -182,6 +188,40 @@ fun PlatformBadge(name: String) {
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
         )
+    }
+}
+
+/** The credit card or bank account a spend was paid with, by the name the user gave it. */
+@Composable
+fun PaidWithBadge(name: String, paidWith: PaidWith) {
+    val card = paidWith == PaidWith.CARD
+    Surface(
+        color = if (card) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+        shape = MaterialTheme.shapes.extraSmall,
+        modifier = Modifier.testTag(if (card) "cardBadge" else "bankBadge"),
+    ) {
+        val fg = if (card) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+        ) {
+            androidx.compose.material3.Icon(
+                if (card) Icons.Default.CreditCard
+                else Icons.Default.AccountBalance,
+                contentDescription = if (card) "Credit card" else "Bank account",
+                tint = fg,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                name,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp),
+            )
+        }
     }
 }
 

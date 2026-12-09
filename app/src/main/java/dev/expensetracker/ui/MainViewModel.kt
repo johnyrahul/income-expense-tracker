@@ -63,6 +63,12 @@ data class Overview(
     val transactions: List<TxnWithAccount> = emptyList(),
 ) {
     fun list(kind: OverviewList): List<TxnWithAccount> = transactions.filter { buckets[it.txn.id] in kind.buckets }
+
+    /** Spent per credit card and bank account (the Overview's "Spent by card & account"). */
+    val spentByAccount: SpendByAccount by lazy { LabelTotals.spent(list(OverviewList.SPENT)) }
+
+    /** Invested per platform (the Overview's "Invested by platform"). */
+    val investedByPlatform: List<LabelTotal> by lazy { LabelTotals.invested(list(OverviewList.INVESTED)) }
 }
 
 /** The bottom tabs of the main screen. */
@@ -83,10 +89,23 @@ data class TxnListView(
     val filter: TxnFilter = TxnFilter.ALL,
     val category: String? = null,
     val query: String = "",
+    /** Spent only: credit cards, bank accounts or all. */
+    val paidWith: PaidWith = PaidWith.ALL,
+    /** Only this card or account (opened from the Overview's breakdown). */
+    val account: LabelTotal? = null,
+    /** Invested only: only this platform (opened from the Overview's breakdown). */
+    val platform: String? = null,
     val items: List<TxnWithAccount> = emptyList(),
     /** Money out and in among [items] (for Spent: net of refunds, as on the Spent card). */
     val outPaise: Long = 0,
     val inPaise: Long = 0,
+)
+
+/** The Transactions tab's card / account / platform filters. */
+data class TxnLabelFilter(
+    val paidWith: PaidWith = PaidWith.ALL,
+    val account: LabelTotal? = null,
+    val platform: String? = null,
 )
 
 /** The transaction lists that the overview cards open. */
@@ -134,7 +153,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _txnFilter = MutableStateFlow(TxnFilter.ALL)
     private val _txnCategory = MutableStateFlow<String?>(null)
     private val _txnQuery = MutableStateFlow("")
-    fun setTxnFilter(filter: TxnFilter) { _txnFilter.value = filter }
+    private val _txnLabel = MutableStateFlow(TxnLabelFilter())
+    fun setTxnFilter(filter: TxnFilter) {
+        _txnFilter.value = filter
+        _txnLabel.value = TxnLabelFilter()
+    }
+    fun setPaidWith(paidWith: PaidWith) { _txnLabel.value = _txnLabel.value.copy(paidWith = paidWith, account = null) }
+    fun clearTxnAccount() { _txnLabel.value = _txnLabel.value.copy(account = null) }
+    fun clearTxnPlatform() { _txnLabel.value = _txnLabel.value.copy(platform = null) }
+
+    /** Opens Spent for one card or account from the Overview's breakdown. */
+    fun openSpentFor(line: LabelTotal) {
+        openTransactions(TxnFilter.SPENT)
+        _txnLabel.value = TxnLabelFilter(account = line)
+    }
+
+    /** Opens Spent for all credit cards or all bank accounts. */
+    fun openSpentPaidWith(paidWith: PaidWith) {
+        openTransactions(TxnFilter.SPENT)
+        _txnLabel.value = TxnLabelFilter(paidWith = paidWith)
+    }
+
+    /** Opens Invested for one platform from the Overview's breakdown. */
+    fun openInvestedOn(platform: String) {
+        openTransactions(TxnFilter.INVESTED)
+        _txnLabel.value = TxnLabelFilter(platform = platform)
+    }
     fun setTxnCategory(category: String?) { _txnCategory.value = category }
     fun setTxnQuery(query: String) { _txnQuery.value = query }
 
@@ -143,6 +187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _txnFilter.value = filter
         _txnCategory.value = category
         _txnQuery.value = ""
+        _txnLabel.value = TxnLabelFilter()
         _tab.value = HomeTab.TRANSACTIONS
     }
 
@@ -241,10 +286,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The Transactions tab's list: the selected month's filtered rows. */
     val transactions: StateFlow<TxnListView> = combine(
         combine(overview, needsReview) { o, review -> o to review },
-        _txnFilter,
+        combine(_txnFilter, _txnLabel) { f, l -> f to l },
         _txnCategory,
         _txnQuery,
-    ) { (o, review), filter, category, query ->
+    ) { (o, review), (filter, label), category, query ->
         val base = when (filter) {
             TxnFilter.ALL -> o.transactions
             TxnFilter.INCOME -> o.list(OverviewList.INCOME)
@@ -255,17 +300,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TxnFilter.REVIEW -> review
         }
         val q = query.trim()
+        val spent = filter == TxnFilter.SPENT
+        val paidWith = if (spent) label.paidWith else PaidWith.ALL
+        val account = label.account.takeIf { spent }
+        val platform = label.platform.takeIf { filter == TxnFilter.INVESTED }
         val items = base
+            .filter { paidWith.matches(it.account) }
+            .filter { account == null || it.account?.id == account.accountId }
+            .filter { platform == null || LabelTotals.platformOf(it) == platform }
             .filter { category == null || it.txn.category == category }
             .filter { q.isEmpty() || matches(it, q) }
             .sortedByDescending { it.txn.timestamp }
         val plain = category == null && q.isEmpty()
+        val byLabel = paidWith != PaidWith.ALL || account != null
         TxnListView(
             filter = filter,
             category = category,
             query = query,
+            paidWith = paidWith,
+            account = account,
+            platform = platform,
             items = items,
-            outPaise = if (plain && filter == TxnFilter.SPENT) o.totals.spentPaise else items.filter { !it.txn.isIncome }.sumOf { it.txn.amountPaise },
+            outPaise = when {
+                // Net of refunds, like the Spent card and the Overview's per-card lines.
+                spent && plain && !byLabel -> o.totals.spentPaise
+                spent && plain -> LabelTotals.netSpent(items)
+                else -> items.filter { !it.txn.isIncome }.sumOf { it.txn.amountPaise }
+            },
             inPaise = if (filter == TxnFilter.SPENT) 0 else items.filter { it.txn.isIncome }.sumOf { it.txn.amountPaise },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TxnListView())
