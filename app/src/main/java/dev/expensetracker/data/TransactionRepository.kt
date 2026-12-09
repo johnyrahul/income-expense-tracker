@@ -196,9 +196,18 @@ class TransactionRepository(private val db: AppDatabase) {
     ): Boolean =
         db.withTransaction {
             val a = FundAllotment(amountPaise, name, orderId, isSip = false)
+            // The same order told twice (Paytm Money "Order Sent to AMC", then "Your Investments are
+            // successful" days later, both with its Transaction ID): one purchase.
+            if (orderId != null) {
+                orderRecordedBy(orderId, amountPaise, timestamp)?.let { same ->
+                    if (same.sourceKey != sourceKey && !txns.wasMatched(sourceKey)) txns.addMatch(SourceMatch(sourceKey, same.id, source, text))
+                    return@withTransaction false
+                }
+            }
             val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
                 .filter {
                     it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null &&
+                        mayBeSameHolder(it.rawText, text) &&
                         // Debits named by an order email before (no match kept then) only pair with that fund's order.
                         (!FundOrders.namesAFund(it.merchant) || it.merchant.equals(a.fund, ignoreCase = true))
                 }
@@ -236,6 +245,7 @@ class TransactionRepository(private val db: AppDatabase) {
     private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long, text: String): Txn? =
         txns.findDebitsBetween(FundAllotments.minAllotmentFor(amountPaise), amountPaise, timestamp - DAY, timestamp + 5 * DAY)
             .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && isPlatformPurchase(it.rawText) }
+            .filter { mayBeSameHolder(it.rawText, text) }
             // A broker top-up is paid only by a payment to that broker, of the same amount.
             .filter { BrokerTopUps.parse(it.rawText)?.let { t -> t.amountPaise == amountPaise && BrokerTopUps.paysBroker(text) } ?: true }
             .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
@@ -246,6 +256,152 @@ class TransactionRepository(private val db: AppDatabase) {
             FundAllotments.parse(it.text)?.fund ?: FundOrders.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
                 ?: BrokerTopUps.parse(it.text)?.name
         }
+
+    /**
+     * False when two emails greet different people ("Hello Anitha Davis," and "Dear Rahul Johny,"):
+     * a family member's fund purchase isn't paid by your bank debit of the same amount. True when
+     * either names nobody.
+     */
+    private fun mayBeSameHolder(a: String, b: String): Boolean {
+        val x = holderNames(a)
+        val y = holderNames(b)
+        return x.isEmpty() || y.isEmpty() || x.any { it in y }
+    }
+
+    private fun holderNames(text: String): Set<String> =
+        GREETING.find(text)?.groupValues?.get(1)?.lowercase()?.split(Regex("""[\s.]+"""))
+            ?.filter { it.length >= 3 && it !in GENERIC_GREETEES }?.toSet().orEmpty()
+
+    /** Order ids (fund order Transaction ID, allotment order id) in a platform email's text. */
+    private fun orderIdIn(text: String): String? =
+        FundOrders.parse(text)?.reference ?: FundAllotments.parse(text)?.orderId
+
+    /** The transaction that already records platform order [orderId] (its own email, or one matched to it). */
+    private suspend fun orderRecordedBy(orderId: String, amountPaise: Long, timestamp: Long): Txn? =
+        txns.findDebitsBetween(amountPaise, FundAllotments.maxDebitFor(amountPaise), timestamp - ORDER_WINDOW, timestamp + ORDER_WINDOW)
+            .firstOrNull { t -> orderIdIn(t.rawText) == orderId || txns.getMatchesFor(t.id).any { orderIdIn(it.text) == orderId } }
+
+    /**
+     * One-time clean-up of fund purchases recorded from platform emails by earlier builds:
+     * 1. A platform email paired with a bank debit of someone else (the emails greet different
+     *    people, e.g. a family member's Groww SIP and your own Axis debit of the same amount) is
+     *    unpaired: it becomes its own purchase again and the debit gets its own payee back.
+     * 2. A fund order recorded twice, once from each of its emails (Paytm Money "Order Sent to
+     *    AMC" and "Your Investments are successful", same Transaction ID): the copy the user
+     *    changed is kept, else the one with a bank account, else the one from the order email.
+     *    The other email becomes a match of it; a debit it was paired with by mistake is freed.
+     * 3. A freed debit is paired with a purchase still waiting for its bank debit, as on import.
+     * The user's categories, payees and notes are kept. Returns how many were fixed.
+     */
+    suspend fun mergeDuplicatePlatformOrders(): Int = db.withTransaction {
+        var fixed = 0
+        val freed = LinkedHashSet<Long>()
+
+        // 1. Pairings across different people.
+        for (t in txns.getBySource(Sources.EMAIL)) {
+            if (t.isIncome || t.accountId == null) continue
+            if (isPlatformPurchase(t.rawText)) {
+                // A purchase whose bank alert (someone else's) was merged into it: the alert is
+                // its own payment again, and pairs with the right purchase if there is one.
+                for (m in txns.getMatchesFor(t.id)) {
+                    if (isPlatformEmail(m.text) || mayBeSameHolder(t.rawText, m.text)) continue
+                    txns.deleteMatch(m.sourceKey)
+                    txns.update((txns.get(t.id) ?: t).copy(accountId = null, mode = PaymentMode.OTHER.name))
+                    ingestMessage(m.text, TransactionParser.knownSenderOf(m.text), t.timestamp, m.source, m.sourceKey, ignoreRead = true)
+                    fixed++
+                }
+                continue
+            }
+            if (isPlatformEmail(t.rawText)) continue
+            for (m in txns.getMatchesFor(t.id)) {
+                if (!isPlatformPurchase(m.text) || mayBeSameHolder(t.rawText, m.text)) continue
+                txns.deleteMatch(m.sourceKey)
+                restorePayee(t.id, m.text)
+                val again = FundAllotments.parse(m.text)?.let { Triple(it.amountPaise, it.fund, it.orderId) }
+                    ?: FundOrders.parse(m.text)?.let { Triple(it.amountPaise, it.fund, it.reference) }
+                if (again != null) ingestPlatformPurchase(again.first, again.second, again.third, m.text, t.timestamp, m.source, m.sourceKey)
+                else BondPlatformEmails.parsePurchase(m.text)?.let { ingestBondPurchase(it, m.text, t.timestamp, m.source, m.sourceKey) }
+                freed += t.id
+                fixed++
+            }
+        }
+
+        // 2. One order, two emails.
+        data class Holder(val txn: Txn, val matchKey: String?, val text: String)
+        val holders = HashMap<String, MutableList<Holder>>()
+        for (t in txns.getBySource(Sources.EMAIL)) {
+            if (t.isIncome) continue
+            orderIdIn(t.rawText)?.let { holders.getOrPut(it) { mutableListOf() } += Holder(t, null, t.rawText) }
+            for (m in txns.getMatchesFor(t.id)) orderIdIn(m.text)?.let { holders.getOrPut(it) { mutableListOf() } += Holder(t, m.sourceKey, m.text) }
+        }
+        for ((_, list) in holders) {
+            if (list.map { it.txn.id }.distinct().size < 2) continue
+            val keep = list.sortedWith(
+                compareByDescending<Holder> { it.txn.userSet }
+                    .thenByDescending { it.txn.accountId != null }
+                    .thenByDescending { FundOrders.isOrderSent(it.text) }
+                    .thenBy { it.txn.id },
+            ).first().txn
+            for (h in list) {
+                val t = txns.get(h.txn.id) ?: continue
+                if (t.id == keep.id) continue
+                if (h.matchKey != null) {
+                    // A bank debit paired with this order's other email by mistake.
+                    val m = txns.getMatch(h.matchKey) ?: continue
+                    txns.deleteMatch(m.sourceKey)
+                    txns.addMatch(m.copy(txnId = keep.id))
+                    restorePayee(t.id, m.text)
+                    freed += t.id
+                    fixed++
+                    continue
+                }
+                // A purchase made from the order's other email: dropped, unless it holds something
+                // the kept one can't take (a different choice of the user, or its own bank account).
+                if (t.userSet && keep.userSet && t.category != keep.category) continue
+                val kept = txns.get(keep.id) ?: continue
+                if (t.accountId != null && kept.accountId != null) continue
+                for (m in txns.getMatchesFor(t.id)) { txns.deleteMatch(m.sourceKey); txns.addMatch(m.copy(txnId = kept.id)) }
+                txns.delete(t.id)
+                txns.addMatch(SourceMatch(t.sourceKey, kept.id, t.source, t.rawText))
+                txns.update(
+                    kept.copy(
+                        accountId = kept.accountId ?: t.accountId,
+                        mode = if (kept.accountId == null && t.accountId != null) t.mode else kept.mode,
+                        note = kept.note.ifBlank { t.note },
+                        merchant = if (!kept.merchantSet && t.merchantSet) t.merchant else kept.merchant,
+                        merchantSet = kept.merchantSet || t.merchantSet,
+                    ),
+                )
+                fixed++
+            }
+        }
+
+        // 3. Freed debits pay for a purchase still waiting for its bank debit.
+        for (id in freed) {
+            val d = txns.get(id) ?: continue
+            if (d.userSet || d.accountId == null || allottedFund(d) != null) continue
+            val p = allotmentPaidBy(d.amountPaise, d.timestamp, d.rawText) ?: continue
+            for (m in txns.getMatchesFor(d.id)) { txns.deleteMatch(m.sourceKey); txns.addMatch(m.copy(txnId = p.id)) }
+            txns.delete(d.id)
+            txns.addMatch(SourceMatch(d.sourceKey, p.id, d.source, d.rawText))
+            txns.update(p.copy(accountId = d.accountId, mode = d.mode, note = p.note.ifBlank { d.note }))
+            fixed++
+        }
+        fixed
+    }
+
+    /** A debit named after a fund by [platformText]'s pairing gets its own payee back, unless the user renamed it. */
+    private suspend fun restorePayee(id: Long, platformText: String) {
+        val t = txns.get(id) ?: return
+        if (t.merchantSet) return
+        val fund = allottedFundFromText(platformText) ?: BondPlatformEmails.parsePurchase(platformText)?.product
+        if (fund != null && !t.merchant.equals(fund, ignoreCase = true)) return
+        val own = allottedFund(t) ?: TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText))?.merchant ?: return
+        txns.update(t.copy(merchant = own))
+    }
+
+    private fun allottedFundFromText(text: String): String? =
+        FundAllotments.parse(text)?.fund ?: FundOrders.parse(text)?.fund
 
     /** The broker top-up email this debit was matched with, if any. */
     private suspend fun topUpOf(t: Txn): BrokerTopUp? =
@@ -990,6 +1146,10 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val SHORT_EMAIL_TEXT = 200
 
         private const val DAY = 24 * 60 * 60 * 1000L
+        private val GREETING = Regex("""\b(?:hello|hi|dear)\s+([A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*){0,3})\s*,""", RegexOption.IGNORE_CASE)
+        private val GENERIC_GREETEES = setOf("customer", "sir", "madam", "user", "investor", "valued", "cardholder", "card", "member", "there")
+        /** How far apart a fund order's two platform emails can be. */
+        private const val ORDER_WINDOW = 15 * DAY
         /** How far apart a bill-pay app's receipt and the bank's alert for that bill can be. */
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
