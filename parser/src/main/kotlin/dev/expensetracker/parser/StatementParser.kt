@@ -74,11 +74,15 @@ object StatementParser {
     )
 
     /** Reward points, savings account and other statements that aren't a card bill. */
-    fun isNotACardBill(text: String): Boolean = NOT_A_CARD_STATEMENT.containsMatchIn(TransactionParser.stripBoilerplate(text))
+    fun isNotACardBill(text: String): Boolean =
+        NOT_A_CARD_STATEMENT.containsMatchIn(TransactionParser.stripBoilerplate(text)) ||
+            // CRED's payment confirmation repeats the bill ("latest statement ... bill amount"): it's a payment.
+            CardPaymentConfirmations.parse(text) != null
 
     fun parse(text: String, sender: String?, received: LocalDate): ParsedStatement? {
         val clean = TransactionParser.stripBoilerplate(text)
         if (!STATEMENT_WORDS.containsMatchIn(clean)) return null
+        if (CardPaymentConfirmations.parse(text) != null) return null
         // A transaction alert whose footer mentions the statement ("…in your next statement").
         if (TransactionParser.parse(text, sender) != null) return null
         if (!CARD_WORDS.containsMatchIn(clean) && !isCardIssuerSender(sender)) return null

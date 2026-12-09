@@ -60,6 +60,6 @@ class ExpenseTrackerApp : Application() {
         /** Bump to merge Gmail transactions stored twice once more, after matching improves. */
         const val DUPLICATE_REPAIR_VERSION = 2
         /** Bump to re-read stored card statements once after statement parser fixes. */
-        const val STATEMENT_REPAIR_VERSION = 2
+        const val STATEMENT_REPAIR_VERSION = 3
     }
 }

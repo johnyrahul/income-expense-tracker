@@ -453,8 +453,8 @@ class GmailImporter(
         private const val EMAIL_RESCAN_VERSION = 6
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
-        /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders, 3: Paytm Money top-ups, 4: CRED card payments). */
-        private const val PLATFORM_SCAN_VERSION = 4
+        /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders, 3: Paytm Money top-ups, 4-5: CRED card payments). */
+        private const val PLATFORM_SCAN_VERSION = 5
         /** Investment platforms (purchases, payouts) and bill-payment apps (card payments) whose emails are records (matched anywhere in From). */
         private val PLATFORM_SENDERS = listOf("wintwealth", "paytmmoney", "cred.club")
         private val syncLock = Mutex()
