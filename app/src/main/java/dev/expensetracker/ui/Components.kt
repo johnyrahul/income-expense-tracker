@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.TxnWithAccount
 import dev.expensetracker.parser.Categorizer
+import dev.expensetracker.parser.InvestmentPlatforms
+import dev.expensetracker.parser.MonthOverview
 import dev.expensetracker.ui.theme.LocalMoneyColors
 import dev.expensetracker.ui.theme.categoryColor
 import androidx.compose.foundation.background
@@ -135,6 +137,12 @@ fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (t.needsReview) ReviewBadge()
+                val platform = remember(t.rawText, t.merchant, t.category) {
+                    if (t.category == MonthOverview.INVESTMENTS || t.category == Categorizer.INTEREST) {
+                        InvestmentPlatforms.of("${t.merchant} ${t.rawText}")
+                    } else null
+                }
+                platform?.let { PlatformBadge(it) }
                 Text(
                     t.category,
                     style = MaterialTheme.typography.bodySmall,
@@ -159,6 +167,20 @@ fun TxnRow(item: TxnWithAccount, onClick: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
             color = if (excluded) MaterialTheme.colorScheme.onSurfaceVariant else amountColor(t.isIncome),
+        )
+    }
+}
+
+/** The investment platform (Paytm Money, Groww, Wint Wealth) an investment was made on. */
+@Composable
+fun PlatformBadge(name: String) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.extraSmall) {
+        Text(
+            name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
         )
     }
 }

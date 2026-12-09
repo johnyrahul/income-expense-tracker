@@ -192,6 +192,33 @@ class KeepsUserChangesTest {
         assertEquals("Small cap SIP", kept.merchant)
     }
 
+    @Test fun theOrderEmailBecomingTheRecordKeepsTheUsersEdits() = runBlocking {
+        val debit = "Debit transaction alert for Axis Bank A/c. Your A/c no. XX1234 has been debited with INR 5000.00 by ACH-DR-BD-BSE Limited-TXVN."
+        val order = "Order Sent to AMC. ₹5,000 Order Sent to AMC Hi Test User, Your below investment has been successfully placed with " +
+            "the AMC. HDFC Small Cap Fund Direct-Growth SIP Transaction ID: P-MF-HDFC-C-56"
+        val txns = db.txnDao()
+        repo.ingestMessage(debit, "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-u>")
+        val d = txns.getBySourceKey("email:<axis-u>")!!
+        // The user confirmed the category (userSet), renamed it and added a note.
+        repo.setCategory(d.id, "Investments", rememberForMerchant = false)
+        repo.renameMerchant(txns.get(d.id)!!, "My small cap SIP")
+        txns.update(txns.get(d.id)!!.copy(note = "for Ammu"))
+        repo.ingestMessage(order, "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-u>")
+        val t = txns.get(d.id)!!
+        assertEquals("email:<ptm-u>", t.sourceKey)
+        assertTrue(t.userSet)
+        assertEquals("Investments", t.category)
+        assertEquals("My small cap SIP", t.merchant)
+        assertEquals("for Ammu", t.note)
+        assertEquals(t0, t.timestamp)
+        // A deleted purchase stays deleted when its emails are read again.
+        repo.delete(t.id)
+        repo.ingestMessage(order, "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-u>", ignoreRead = true)
+        repo.ingestMessage(debit, "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-u>", ignoreRead = true)
+        assertNull(txns.getBySourceKey("email:<ptm-u>"))
+        assertNull(txns.getBySourceKey("email:<axis-u>"))
+    }
+
     @Test fun userChangesToAnAllotmentAreKept() = runBlocking {
         repo.ingestMessage(growwSip, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
         repo.ingestMessage(growwSip2, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")

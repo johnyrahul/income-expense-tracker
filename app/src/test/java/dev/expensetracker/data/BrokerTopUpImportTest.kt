@@ -50,7 +50,7 @@ class BrokerTopUpImportTest {
             .allowMainThreadQueries()
             .setTransactionExecutor(Executors.newSingleThreadExecutor())
             .build()
-        repo = TransactionRepository(db)
+        repo = TransactionRepository(db, now = { t0 + 60_000 })
     }
 
     @After fun tearDown() = db.close()
@@ -98,6 +98,48 @@ class BrokerTopUpImportTest {
         assertEquals(10_147_98L, t.amountPaise)
         assertNull(t.accountId)
         assertEquals("EQIN202611250000000001", t.reference)
+    }
+
+    @Test fun theBrokerEmailBecomesTheRecordOfItsDebit() = runBlocking {
+        assertTrue(repo.ingestMessage(debit("1111", "111283000002"), "alerts@hdfcbank.bank.in", addedAt - 1_000, Sources.EMAIL, "email:<hdfc-b>"))
+        assertFalse(repo.ingestMessage(added, "exg.noreply@paytmmoney.com", addedAt, Sources.EMAIL, "email:<ptm-ok>"))
+        val t = all().single().txn
+        // Same as when the broker's email came first: its text, key and reference; the debit's account.
+        assertEquals("email:<ptm-ok>", t.sourceKey)
+        assertTrue(t.rawText.startsWith("Funds Added Successfully"))
+        assertEquals("EQIN202611250000000001", t.reference)
+        assertNotNull(t.accountId)
+        assertEquals(listOf("email:<hdfc-b>"), db.txnDao().getMatchesFor(t.id).map { it.sourceKey })
+        // Neither email adds it again.
+        assertFalse(repo.ingestMessage(debit("1111", "111283000002"), "alerts@hdfcbank.bank.in", addedAt - 1_000, Sources.EMAIL, "email:<hdfc-b>", ignoreRead = true))
+        assertFalse(repo.ingestMessage(added, "exg.noreply@paytmmoney.com", addedAt, Sources.EMAIL, "email:<ptm-ok>", ignoreRead = true))
+        assertEquals(1, all().size)
+    }
+
+    private val olderAdded = "Rs. 10,100.00 added successfully. ₹10,100.00 Payment successful Hello Test User, Your payment of ₹10,100.00 " +
+        "is successful on 29/10/2026 18:06. You can now use this amount for investment. Happy investing with Paytm Money! " +
+        "Reference Number: EQIN202610290000000001"
+    private val olderFailed = "Rs. 10,100.00 payment failed. ₹10,100.00 Payment Failed Hello Investor, Your top up request of ₹10,100.00 " +
+        "is failed on 29/10/2026 18:06 as you authorised payment from a bank which is not registered with us Hdfc Bank Account " +
+        "Number: 50XXXXXXXX2222 Reference Number: EQIN202610290000000002 via UPI © Paytm Money Limited."
+    private fun debit100(account: String, ref: String) = debit(account, ref).replace("10147.98", "10100.00")
+
+    @Test fun olderTemplatesPairWithTheAccountTheyName() = runBlocking {
+        // Two debits a minute apart; the failed email names the account it came from.
+        assertTrue(repo.ingestMessage(debit100("1111", "111283000011"), "alerts@hdfcbank.bank.in", t0, Sources.EMAIL, "email:<hdfc-1>"))
+        assertTrue(repo.ingestMessage(debit100("2222", "111283000012"), "alerts@hdfcbank.bank.in", t0 + 60_000, Sources.EMAIL, "email:<hdfc-2>"))
+        assertFalse(repo.ingestMessage(olderFailed, "exg.noreply@paytmmoney.com", t0 - 30_000, Sources.EMAIL, "email:<ptm-f>"))
+        assertFalse(repo.ingestMessage(olderAdded, "exg.noreply@paytmmoney.com", t0 + 30_000, Sources.EMAIL, "email:<ptm-a>"))
+        val rows = all()
+        assertEquals(2, rows.size)
+        assertEquals("1111", rows.single { it.txn.category == "Investments" }.account?.last4)
+        assertEquals("2222", rows.single { it.txn.category == "Self Transfer" }.account?.last4)
+    }
+
+    @Test fun anOldFailedTopUpWithNoDebitAddsNothing() = runBlocking {
+        val old = TransactionRepository(db, now = { t0 + 30L * 24 * 60 * 60 * 1000 })
+        assertFalse(old.ingestMessage(olderFailed, "exg.noreply@paytmmoney.com", t0, Sources.EMAIL, "email:<ptm-f>"))
+        assertTrue(all().isEmpty())
     }
 
     @Test fun usersChoiceOnTheDebitIsKept() = runBlocking {

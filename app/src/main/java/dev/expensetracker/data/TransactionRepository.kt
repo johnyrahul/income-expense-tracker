@@ -26,7 +26,11 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.YearMonth
 
-class TransactionRepository(private val db: AppDatabase) {
+class TransactionRepository(
+    private val db: AppDatabase,
+    /** The current time; tests set it. */
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     private val accounts = db.accountDao()
     private val txns = db.txnDao()
     private val statements = db.statementDao()
@@ -198,8 +202,8 @@ class TransactionRepository(private val db: AppDatabase) {
      * A fund platform's purchase email (Groww units allocated, Paytm Money order sent to AMC, Wint
      * Wealth bond purchase) is an Investments debit named after
      * the fund. If the bank's debit for it is already recorded (Investments, same amount or a little
-     * stamp duty more, from 5 days before to a day after), it is that payment: the debit is named
-     * after the fund instead and nothing is added. Otherwise the email is the transaction, with no
+     * stamp duty more, from 5 days before to a day after), it is that payment: the email becomes its
+     * record (see [promotePlatformEmail]) and nothing is added. Otherwise the email is the transaction, with no
      * account until a bank alert for it arrives (see [allotmentPaidBy]).
      */
     private suspend fun ingestPlatformPurchase(
@@ -218,14 +222,13 @@ class TransactionRepository(private val db: AppDatabase) {
             val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
                 .filter {
                     it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null &&
-                        mayBeSameHolder(it.rawText, text) &&
+                        !isPlatformEmail(it.rawText) && mayBeSameHolder(it.rawText, text) &&
                         // Debits named by an order email before (no match kept then) only pair with that fund's order.
                         (!FundOrders.namesAFund(it.merchant) || it.merchant.equals(a.fund, ignoreCase = true))
                 }
                 .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
             if (debit != null) {
-                txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
-                if (!debit.merchantSet) txns.update(debit.copy(merchant = a.fund))
+                promotePlatformEmail(debit, sourceKey, source, text, timestamp, a.fund, a.orderId)
                 return@withTransaction false
             }
             val category = Categorizer.merchantKey(a.fund)?.let { rules.get(it)?.category } ?: MonthOverview.INVESTMENTS
@@ -465,27 +468,35 @@ class TransactionRepository(private val db: AppDatabase) {
      * A broker's top-up email (Paytm Money funds added, or failed). A successful one is money put
      * into stocks or ETFs: an Investments debit. A failed one means the bank debit, if any, comes
      * back: own money moving (Self Transfer), not spending. If the bank's UPI debit to the broker
-     * (same amount, within a day) is already recorded, it is that payment: the debit is renamed
-     * and recategorized unless the user set them, and nothing is added. Otherwise the email is
-     * recorded without an account until the bank alert arrives (see [allotmentPaidBy]).
+     * (same amount, within a day; the account the email names first) is already recorded, it is
+     * that payment: the email becomes its record (see [promotePlatformEmail]), recategorized unless
+     * the user set it, and nothing is added. Otherwise a successful one is recorded without an
+     * account until the bank alert arrives (see [allotmentPaidBy]), and so is a failed one for 2
+     * days; an older failed one with no debit moved no money.
      */
     private suspend fun ingestTopUp(t: BrokerTopUp, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
         db.withTransaction {
             val category = if (t.failed) Categorizer.SELF_TRANSFER else MonthOverview.INVESTMENTS
-            val debit = txns.findDebitsBetween(t.amountPaise, t.amountPaise, timestamp - DAY, timestamp + DAY)
+            val candidates = txns.findDebitsBetween(t.amountPaise, t.amountPaise, timestamp - DAY, timestamp + DAY)
                 .filter {
                     it.sourceKey != sourceKey && it.accountId != null && BrokerTopUps.paysBroker("${it.merchant} ${it.rawText}") &&
-                        allottedFund(it) == null
+                        allottedFund(it) == null && !isPlatformEmail(it.rawText)
                 }
-                .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
+            // The email may name the bank account paid from (a failed top-up does): that account's debit first.
+            val fromAccount = t.fromAccountLast4?.let { last4 ->
+                candidates.filter { c -> c.accountId?.let { accounts.get(it) }?.last4 == last4 }
+            }.orEmpty()
+            val debit = fromAccount.ifEmpty { candidates }.minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
             if (debit != null) {
-                txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
-                var updated = debit
-                if (!debit.merchantSet) updated = updated.copy(merchant = t.name)
-                if (!debit.userSet) updated = updated.copy(category = category, needsReview = false)
-                if (updated != debit) txns.update(updated)
+                promotePlatformEmail(debit, sourceKey, source, text, timestamp, t.name, t.reference)
+                txns.get(debit.id)?.let { d ->
+                    if (!d.userSet && (d.category != category || d.needsReview)) txns.update(d.copy(category = category, needsReview = false))
+                }
                 return@withTransaction false
             }
+            // A failed top-up whose bank debit hasn't arrived within 2 days (an old email read again)
+            // moved no money: nothing to add. A recent one waits for its debit.
+            if (t.failed && now() - timestamp > 2 * DAY) return@withTransaction false
             val id = txns.insert(
                 Txn(
                     amountPaise = t.amountPaise,
@@ -504,6 +515,55 @@ class TransactionRepository(private val db: AppDatabase) {
             )
             id > 0
         }
+
+    /**
+     * Makes a platform's purchase email (Paytm Money order, Groww allotment, Wint Wealth purchase,
+     * broker top-up) the record of a payment whose bank debit [debit] was recorded first, so a
+     * purchase looks the same whichever email arrived first: the row keeps its id, account, mode,
+     * category and the user's edits, and takes the platform email's text, date and order id; the
+     * bank alert is kept as a match of it.
+     */
+    private suspend fun promotePlatformEmail(
+        debit: Txn, sourceKey: String, source: String, text: String, timestamp: Long, name: String, reference: String?,
+    ) {
+        txns.deleteMatch(sourceKey)
+        txns.addMatch(SourceMatch(debit.sourceKey, debit.id, debit.source, debit.rawText))
+        txns.update(
+            debit.copy(
+                sourceKey = sourceKey,
+                source = source,
+                rawText = text,
+                timestamp = if (debit.userSet) debit.timestamp else timestamp,
+                merchant = if (debit.merchantSet) debit.merchant else name,
+                reference = reference?.takeIf { it.isNotBlank() } ?: debit.reference,
+            ),
+        )
+    }
+
+    /**
+     * One-time clean-up: a fund, bond or broker purchase whose bank debit was recorded before the
+     * platform's email (so the bank alert was its record, and the platform email only a match)
+     * gets the platform email as its record, like the ones whose email came first. A Paytm Money
+     * "Order Sent to AMC" is preferred over its later "Investments are successful". Returns how
+     * many were changed.
+     */
+    suspend fun promotePlatformEmails(): Int = db.withTransaction {
+        var fixed = 0
+        for (t in txns.getBySource(Sources.EMAIL)) {
+            if (t.isIncome || t.accountId == null || isPlatformEmail(t.rawText)) continue
+            val m = txns.getMatchesFor(t.id)
+                .filter { isPlatformPurchase(it.text) && mayBeSameHolder(t.rawText, it.text) }
+                .sortedWith(compareByDescending<SourceMatch> { FundOrders.isOrderSent(it.text) }.thenBy { it.sourceKey })
+                .firstOrNull() ?: continue
+            val name = FundOrders.parse(m.text)?.fund ?: FundAllotments.parse(m.text)?.fund
+                ?: BondPlatformEmails.parsePurchase(m.text)?.product ?: BrokerTopUps.parse(m.text)?.name ?: continue
+            val reference = orderIdIn(m.text) ?: BondPlatformEmails.parsePurchase(m.text)?.orderId ?: BrokerTopUps.parse(m.text)?.reference
+            // The platform email's own date isn't stored with a match: the row keeps the debit's.
+            promotePlatformEmail(t, m.sourceKey, m.source, m.text, t.timestamp, name, reference)
+            fixed++
+        }
+        fixed
+    }
 
     private fun isPlatformPurchase(text: String) =
         FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.parsePurchase(text) != null ||

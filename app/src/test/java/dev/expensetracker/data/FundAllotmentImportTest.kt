@@ -131,6 +131,51 @@ class FundAllotmentImportTest {
             "processed. Please find the transaction details below: $fund SIP Transaction ID: $id Important Allotment Info: Your mutual " +
             "fund units will reflect in your portfolio shortly."
 
+    @Test fun theOrderEmailIsTheRecordWhicheverArrivesFirst() = runBlocking {
+        val day = 24 * 60 * 60 * 1000L
+        // Bank debit first, then its order email.
+        assertTrue(repo.ingestMessage(bseDebit("10000.00"), "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-1>"))
+        assertFalse(repo.ingestMessage(paytmOrder("HSBC Small Cap Fund Direct-Growth", "10,000", "P-MF-TEST-2"), "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-2>"))
+        // Order email first, then its bank debit.
+        assertTrue(repo.ingestMessage(paytmOrder("PGIM India Midcap Fund Direct-Growth", "10,000", "P-MF-TEST-3"), "alerts@paytmmoney.com", t0 + 10 * day, Sources.EMAIL, "email:<ptm-3>"))
+        assertFalse(repo.ingestMessage(bseDebit("10000.00").replace("TXVN", "TXVM"), "alerts@axisbank.com", t0 + 10 * day + 3_600_000, Sources.EMAIL, "email:<axis-2>"))
+        val all = investments().sortedBy { it.timestamp }
+        assertEquals(2, all.size)
+        assertEquals(listOf("email:<ptm-2>", "email:<ptm-3>"), all.map { it.sourceKey })
+        assertEquals(listOf("P-MF-TEST-2", "P-MF-TEST-3"), all.map { it.reference })
+        assertEquals(listOf(t0 + 3_600_000, t0 + 10 * day), all.map { it.timestamp })
+        for (t in all) {
+            assertTrue(t.rawText.startsWith("Order Sent to AMC"))
+            assertNotNull(t.accountId)
+            assertEquals(1, db.txnDao().getMatchesFor(t.id).size)
+        }
+        // The order's success email later is the same purchase.
+        assertFalse(repo.ingestMessage(paytmSuccess("HSBC Small Cap Fund Direct-Growth", "10,000", "P-MF-TEST-2"), "alerts@paytmmoney.com", t0 + day, Sources.EMAIL, "email:<ptm-2s>"))
+        assertEquals(2, investments().size)
+    }
+
+    @Test fun cleanUpMakesTheOrderEmailTheRecordOfADebitStoredFirst() = runBlocking {
+        assertTrue(repo.ingestMessage(bseDebit("10000.00"), "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-1>"))
+        val d = investments().single()
+        // How earlier builds stored it: the debit, named after the fund, with the order's emails as matches.
+        db.txnDao().addMatch(SourceMatch("email:<ptm-2s>", d.id, Sources.EMAIL, paytmSuccess("HSBC Small Cap Fund Direct-Growth", "10,000", "P-MF-TEST-2")))
+        db.txnDao().addMatch(SourceMatch("email:<ptm-2>", d.id, Sources.EMAIL, paytmOrder("HSBC Small Cap Fund Direct-Growth", "10,000", "P-MF-TEST-2")))
+        db.txnDao().update(d.copy(merchant = "HSBC Small Cap Fund Direct - Growth"))
+        assertEquals(1, repo.promotePlatformEmails())
+        val t = investments().single()
+        assertEquals(d.id, t.id)
+        assertEquals("email:<ptm-2>", t.sourceKey)
+        assertTrue(t.rawText.startsWith("Order Sent to AMC"))
+        assertEquals("P-MF-TEST-2", t.reference)
+        assertEquals("HSBC Small Cap Fund Direct - Growth", t.merchant)
+        assertEquals(d.accountId, t.accountId)
+        assertEquals(setOf("email:<axis-1>", "email:<ptm-2s>"), db.txnDao().getMatchesFor(t.id).map { it.sourceKey }.toSet())
+        // Run again: nothing left to change, and reading the emails again adds nothing.
+        assertEquals(0, repo.promotePlatformEmails())
+        assertFalse(repo.ingestMessage(bseDebit("10000.00"), "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-1>", ignoreRead = true))
+        assertEquals(1, investments().size)
+    }
+
     @Test fun orderAndItsSuccessEmailAreOnePurchase() = runBlocking {
         val day = 24 * 60 * 60 * 1000L
         val nn50 = "ICICI Prudential Nifty Next 50 Index Direct-Growth"
