@@ -126,6 +126,19 @@ class CardBillsTest {
         assertEquals(1, db.statementDao().getAll().size)
     }
 
+    @Test fun credNewsletterIsNotABill() = runBlocking {
+        val newsletter = "your credit utilization ratio decoded | the fine print, explained. you spend ₹45,000 on a card with a ₹1,00,000 " +
+            "limit. your bill is still weeks away. your payment is not late. but one number has already changed: your credit utilisation " +
+            "ratio. LET'S GET INTO the fine print what the ratio means. when you know that, the number on your statement starts saying " +
+            "more than amount due."
+        assertFalse(repo.ingestStatement(newsletter, "CRED <protect@cred.club>", at(1, 7), "email:<news>"))
+        // One stored by an earlier build goes, unless the user marked it.
+        db.statementDao().insert(CardStatement(sourceKey = "email:<news-old>", accountId = null, bank = "", last4 = "",
+            statementDate = LocalDate.of(2026, 7, 1).toEpochDay(), dueDate = null, totalDuePaise = 45_000_00L, rawText = newsletter))
+        repo.repairStatements()
+        assertTrue(db.statementDao().getAll().isEmpty())
+    }
+
     @Test fun credPaymentFromTheBankIsTheFallback() = runBlocking {
         val statement = "Your Scapia card bill is generated. Total due ₹ 3,210.50 Pay by 15 Jan 2027 to avoid late fees."
         assertTrue(repo.ingestStatement(statement, "no-reply@scapia.cards", at(20), "email:<scapia>"))
