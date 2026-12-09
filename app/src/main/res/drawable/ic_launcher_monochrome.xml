@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the same shapes as outlines, one colour. App icon "Growth stack" (design/app-icon-A.svg): a rupee note, a card and a rising arrow.
+     Artwork is scaled into the adaptive icon's 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.7" android:scaleY="0.7" android:translateX="1" android:translateY="-1">
+        <group android:rotation="-12" android:pivotX="46" android:pivotY="46">
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:pathData="M22,28H68A4,4 0 0 1 72,32V56A4,4 0 0 1 68,60H22A4,4 0 0 1 18,56V32A4,4 0 0 1 22,28Z" />
+            <group android:pivotX="53" android:pivotY="57" android:scaleX="0.3" android:scaleY="0.3" android:translateX="-8" android:translateY="-12.5">
+                <path android:fillColor="#FFFFFF" android:pathData="M38,34h32v6H52.5c2.2,1.7 3.7,4 4.2,6.7H70v6H56.7c-1,6.3 -6.4,10.8 -13.4,11.2L61,80h-8.6L36,63.2v-5.4h6c3.9,0 7,-2 7.9,-5.1H38v-6h11.9c-0.9,-3.1 -4,-5 -7.9,-5H38z" />
+            </group>
+        </group>
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:pathData="M41,50H83A5,5 0 0 1 88,55V79A5,5 0 0 1 83,84H41A5,5 0 0 1 36,79V55A5,5 0 0 1 41,50Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M36,57H88V63H36Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M22,84L40,70L52,76L80,44" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M86,36L70,40L82,52Z" />
+    </group>
+</vector>
