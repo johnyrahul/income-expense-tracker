@@ -45,6 +45,15 @@ class EmailAlertsTest {
         ))
     }
 
+    @Test fun spendTargetOfferIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Spend and unlock bonus YES Rewardz with YES BANK Credit Card. To view this message in HTML format, click here " +
+                "Earn & Celebrate With Every Spend Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your " +
+                "YES BANK Credit Card 1234. Hurry! Offer valid till 30 th November 2026.",
+            "customer.communication@custcom.yes.bank.in",
+        ))
+    }
+
     @Test fun milestoneVoucherIsIgnored() {
         assertNull(TransactionParser.parse(
             "Download Now | Rs. 500 Milestone Gift Voucher from HDFC BANK MONEYBACK PLUS CREDIT CARD. HDFC Dear CUSTOMER, Congrats! " +
@@ -432,6 +441,18 @@ class EmailAlertsTest {
         assertEquals("Federal", t.bank)
         // "Store" is usually a provision store (user's choice, 2026-12-08), to review.
         assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(t, text))
+    }
+
+    @Test fun scapiaLongMerchantIsNotTakenFromTheEmiPromo() {
+        val text = "Your transaction was successful. Your transaction was successful! You've earned 131 rewards for your payment on " +
+            "28-11-2026 at 02:11 PM using your Scapia Federal RuPay Credit Card ending in 1234. Amount ₹2,618.00 Merchant " +
+            "Ponnusamy Biriyani Kalavasal Junction Road Sa02 What's more? You can convert this spend into an EMI in just 3 easy " +
+            "steps! Convert to EMI Not you? Head to Support on the Scapia app."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(2_618_00L, t.amountPaise)
+        assertEquals("Ponnusamy Biriyani Kalavasal Junction Road Sa02", t.merchant)
+        assertEquals("1234", t.accountLast4)
     }
 
     @Test fun scapiaPaymentEmailIsACardSpend() {

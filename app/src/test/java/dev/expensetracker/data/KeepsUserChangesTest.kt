@@ -135,6 +135,38 @@ class KeepsUserChangesTest {
         assertEquals("Shopping", after.category)
     }
 
+    @Test fun repairFixesAScapiaEmiPayeeButKeepsARenamedOne() = runBlocking {
+        val scapia = "Your transaction was successful. Your payment on 28-11-2026 at 02:11 PM using your Scapia Federal RuPay Credit " +
+            "Card ending in 1234 has been successfully processed. Amount ₹2,618.00 Merchant Ponnusamy Biriyani Kalavasal Junction " +
+            "Road Sa02 What's more? You can convert this spend into an EMI in just 3 easy steps! Convert to EMI Not you?"
+        val scapia2 = scapia.replace("2,618.00", "1,200.00").replace("Ponnusamy Biriyani", "Velu Textiles")
+        repo.ingestMessage(scapia, "scapiacards@federalbank.co.in", t0, Sources.EMAIL, "email:<scapia-a>")
+        repo.ingestMessage(scapia2, "scapiacards@federalbank.co.in", t0 + 60_000, Sources.EMAIL, "email:<scapia-b>")
+        val txns = db.txnDao()
+        // What an older build stored: the payee read from "Convert to EMI".
+        txns.update(txns.getBySourceKey("email:<scapia-a>")!!.copy(merchant = "EMI"))
+        repo.renameMerchant(txns.getBySourceKey("email:<scapia-b>")!!, "Saree shop")
+        repo.repairEmailTransactions()
+        assertEquals("Ponnusamy Biriyani Kalavasal Junction Road Sa02", txns.getBySourceKey("email:<scapia-a>")!!.merchant)
+        assertEquals("Saree shop", txns.getBySourceKey("email:<scapia-b>")!!.merchant)
+    }
+
+    @Test fun repairDropsASpendOfferButKeepsOneTheUserConfirmed() = runBlocking {
+        val offer = "Spend and unlock bonus YES Rewardz with YES BANK Credit Card. To view this message in HTML format, click here " +
+            "Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your YES BANK Credit Card 1234."
+        val txns = db.txnDao()
+        // What an older build stored for two such offers.
+        for (key in listOf("email:<offer-a>", "email:<offer-b>")) {
+            txns.insert(Txn(amountPaise = 82_000_00, isIncome = false, timestamp = t0, merchant = "view this message in HTML format",
+                category = "Other", needsReview = true, accountId = null, mode = "CARD", source = Sources.EMAIL,
+                sourceKey = key, rawText = offer))
+        }
+        repo.setCategory(txns.getBySourceKey("email:<offer-b>")!!.id, "Shopping", rememberForMerchant = false)
+        repo.repairEmailTransactions()
+        assertNull("offer stayed a transaction", txns.getBySourceKey("email:<offer-a>"))
+        assertEquals("Shopping", txns.getBySourceKey("email:<offer-b>")!!.category)
+    }
+
     private val growwSip = "SIP: Units allocated. Hello Test User, It’s done! Mutual fund units have been allocated to your portfolio. " +
         "SCHEME NAME PGIM INDIA MIDCAP OPPORTUNITIES FUND - DIRECT PLAN - GROWTH SIP AMOUNT ₹4,999.75 UNITS ALLOCATED 63.248 ORDER ID GME0001TESTA"
     private val growwSip2 = growwSip.replace("PGIM INDIA MIDCAP OPPORTUNITIES FUND", "MAHINDRA MANULIFE FLEXI CAP YOJANA").replace("TESTA", "TESTB")
