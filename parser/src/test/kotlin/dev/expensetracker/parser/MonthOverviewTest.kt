@@ -6,6 +6,8 @@ import java.time.ZoneId
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 
 class MonthOverviewTest {
     private val zone = ZoneId.of("Asia/Kolkata")
@@ -189,5 +191,55 @@ class MonthOverviewTest {
         assertEquals(Bucket.REFUND, b[refund.id])
         assertEquals(Bucket.MOVED, b[sold.id])
         assertEquals(34_954_00L, MonthOverview.totals(list).incomePaise)
+    }
+
+    @Test
+    fun aPaymentToASavingsAccountsHolderIsInvestedWhenTheDepositAlertIsMissing() {
+        // Jun and Jul: SBI sent both alerts, so the payee is learned.
+        val history = listOf(
+            e(12_500, false, "2026-06-10", Categorizer.TRANSFERS, "NORARAHUL"),
+            e(12_500, true, "2026-06-10", Categorizer.SELF_TRANSFER, savings = true),
+            e(12_500, false, "2026-07-05", Categorizer.SELF_TRANSFER, "Ms. NORARAHUL"),
+            e(12_500, true, "2026-07-05", Categorizer.SELF_TRANSFER, savings = true),
+        )
+        val payees = MonthOverview.savingsPayees(history, zone)
+        assertEquals(setOf("norarahul"), payees)
+        // October: only the payment's alert came. Any amount.
+        val october = e(10_000, false, "2026-10-12", Categorizer.TRANSFERS, "NORARAHUL")
+        // The user said it's spending: never moved.
+        val gift = e(2_000, false, "2026-10-13", "Shopping", "NORARAHUL", userSet = true)
+        val b = MonthOverview.buckets(listOf(october, gift), payees)
+        assertEquals(Bucket.INVESTED, b[october.id])
+        assertEquals(Bucket.SPENT, b[gift.id])
+        assertEquals(10_000_00L, MonthOverview.totals(listOf(october, gift), b).investedPaise)
+    }
+
+    @Test
+    fun oneSameAmountCoincidenceIsNotLearned() {
+        val history = listOf(
+            e(12_500, false, "2026-06-10", Categorizer.TRANSFERS, "LANDLORD"),
+            e(12_500, true, "2026-06-11", Categorizer.SELF_TRANSFER, savings = true),
+        )
+        assertEquals(emptySet<String>(), MonthOverview.savingsPayees(history, zone))
+    }
+
+    @Test
+    fun aPaymentNamingASavingsAccountsNumberIsInvested() {
+        val si = OverviewEntry(nextId++, 12_500_00, false, at("2026-10-05"), Categorizer.TRANSFERS, "NORA R", toSavings = true)
+        assertEquals(Bucket.INVESTED, MonthOverview.buckets(listOf(si))[si.id])
+        // With the deposit alert too, the money is counted once.
+        val deposit = e(12_500, true, "2026-10-05", Categorizer.SELF_TRANSFER, savings = true)
+        assertEquals(12_500_00L, MonthOverview.totals(listOf(si, deposit)).investedPaise)
+    }
+
+    @Test
+    fun alertsNameTheAccountTheMoneyWentTo() {
+        assertTrue(MonthOverview.namesAccount("SBI Ac X9885 debited for SI Fund Transfer of Rs.12,500.00 to NORA R Ac X0398 on 05.09.26", "0398"))
+        assertTrue(MonthOverview.namesAccount("| Beneficiary Account Number | x9200 |", "9200"))
+        assertTrue(MonthOverview.namesAccount("Your A/C XXXXX670398 Credited", "0398"))
+        assertFalse(MonthOverview.namesAccount("Your A/C XXXXX369885 Debited INR 12,500.00 -Transferred to Ms. NORARAHUL", "0398"))
+        assertFalse(MonthOverview.namesAccount("Rs.10398 paid", "0398"))
+        assertFalse(MonthOverview.namesAccount("Ac X03981", "0398"))
+        assertFalse(MonthOverview.namesAccount("Ac X98", "98"))
     }
 }
