@@ -115,6 +115,9 @@ interface TxnDao {
     )
     suspend fun findDebitsBetween(min: Long, max: Long, from: Long, to: Long): List<Txn>
 
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId AND isIncome = 0")
+    suspend fun getSpendsOn(accountId: Long): List<Txn>
+
     @Query("SELECT * FROM transactions WHERE accountId = :accountId AND isIncome = 1")
     suspend fun getIncomeOn(accountId: Long): List<Txn>
 
