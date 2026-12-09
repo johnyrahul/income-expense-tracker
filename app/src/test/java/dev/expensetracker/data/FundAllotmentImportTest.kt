@@ -125,4 +125,107 @@ class FundAllotmentImportTest {
         assertFalse(repo.ingestMessage(paytmOrder("HDFC Small Cap Fund Direct- Growth", "5,000", "P-MF-TEST-1"), "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-1>", ignoreRead = true))
         assertEquals(1, investments().size)
     }
+
+    private fun paytmSuccess(fund: String, amount: String, id: String) =
+        "Your Investments are successful. ₹$amount Investment Successful Hi Test User, Your investment request has been successfully " +
+            "processed. Please find the transaction details below: $fund SIP Transaction ID: $id Important Allotment Info: Your mutual " +
+            "fund units will reflect in your portfolio shortly."
+
+    @Test fun orderAndItsSuccessEmailAreOnePurchase() = runBlocking {
+        val day = 24 * 60 * 60 * 1000L
+        val nn50 = "ICICI Prudential Nifty Next 50 Index Direct-Growth"
+        val small = "HDFC Small Cap Fund Direct-Growth"
+        // Two same-amount SIPs: both orders, both bank debits, then both "successful" emails a day later.
+        assertTrue(repo.ingestMessage(paytmOrder(nn50, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<o-1>"))
+        assertTrue(repo.ingestMessage(paytmOrder(small, "5,000", "P-MF-HDFC-C-2"), "alerts@paytmmoney.com", t0 + 60_000, Sources.EMAIL, "email:<o-2>"))
+        assertFalse(repo.ingestMessage(bseDebit("5000.00"), "alerts@axisbank.com", t0 + 3_600_000, Sources.EMAIL, "email:<axis-1>"))
+        assertFalse(repo.ingestMessage(bseDebit("5000.00").replace("TXVN", "TXVM"), "alerts@axisbank.com", t0 + 3_700_000, Sources.EMAIL, "email:<axis-2>"))
+        assertFalse(repo.ingestMessage(paytmSuccess(nn50, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0 + day, Sources.EMAIL, "email:<s-1>"))
+        assertFalse(repo.ingestMessage(paytmSuccess(small, "5,000", "P-MF-HDFC-C-2"), "alerts@paytmmoney.com", t0 + day, Sources.EMAIL, "email:<s-2>"))
+        val all = investments()
+        assertEquals(2, all.size)
+        assertTrue(all.all { it.accountId != null })
+        // A third, later SIP of one of the funds is a new purchase.
+        assertTrue(repo.ingestMessage(paytmSuccess(nn50, "5,000", "P-MF-ICIPR-C-9"), "alerts@paytmmoney.com", t0 + 30 * day, Sources.EMAIL, "email:<s-9>"))
+        assertEquals(3, investments().size)
+    }
+
+    @Test fun successEmailWithoutTheBankDebitIsNotASecondPurchase() = runBlocking {
+        val fund = "ICICI Prudential Nifty Next 50 Index Direct-Growth"
+        assertTrue(repo.ingestMessage(paytmOrder(fund, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<o-1>"))
+        assertFalse(repo.ingestMessage(paytmSuccess(fund, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0 + 86_400_000, Sources.EMAIL, "email:<s-1>"))
+        assertEquals(1, investments().size)
+        // Read again by the platform pass: still one.
+        assertFalse(repo.ingestMessage(paytmSuccess(fund, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0 + 86_400_000, Sources.EMAIL, "email:<s-1>", ignoreRead = true))
+        assertEquals(1, investments().size)
+    }
+
+    @Test fun ordersStoredTwiceByTheLastBuildAreMerged() = runBlocking {
+        val day = 24 * 60 * 60 * 1000L
+        val nn50 = "ICICI Prudential Nifty Next 50 Index Direct-Growth"
+        val small = "HDFC Small Cap Fund Direct-Growth"
+        val txns = db.txnDao()
+        // NN50: order merged with its debit, and its success email stored as a second purchase.
+        assertTrue(repo.ingestMessage(paytmOrder(nn50, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<o-1>"))
+        assertFalse(repo.ingestMessage(bseDebit("5000.00"), "alerts@axisbank.com", t0 + 3_600_000, Sources.EMAIL, "email:<axis-1>"))
+        txns.insert(Txn(amountPaise = 5_000_00, isIncome = false, timestamp = t0 + day, merchant = "ICICI Prudential Nifty Next 50 Index Direct - Growth",
+            category = "Investments", needsReview = false, accountId = null, mode = "OTHER", source = Sources.EMAIL, sourceKey = "email:<s-1>",
+            reference = "P-MF-ICIPR-C-1", rawText = paytmSuccess(nn50, "5,000", "P-MF-ICIPR-C-1")))
+        // Small cap: its success email paired by mistake with another, unnamed debit.
+        assertTrue(repo.ingestMessage(paytmOrder(small, "5,000", "P-MF-HDFC-C-2"), "alerts@paytmmoney.com", t0 + 60_000, Sources.EMAIL, "email:<o-2>"))
+        assertFalse(repo.ingestMessage(bseDebit("5000.00").replace("TXVN", "TXVM"), "alerts@axisbank.com", t0 + 3_700_000, Sources.EMAIL, "email:<axis-2>"))
+        val other = txns.getBySourceKey("email:<o-2>")!!
+        val stray = repo.ingestMessage(bseDebit("5000.00").replace("TXVN", "TXVQ"), "alerts@axisbank.com", t0 + 3_800_000, Sources.EMAIL, "email:<axis-3>")
+        assertTrue(stray)
+        val axis3 = txns.getBySourceKey("email:<axis-3>")!!
+        txns.addMatch(SourceMatch("email:<s-2>", axis3.id, Sources.EMAIL, paytmSuccess(small, "5,000", "P-MF-HDFC-C-2")))
+        txns.update(axis3.copy(merchant = "HDFC Small Cap Fund Direct - Growth"))
+        assertEquals(4, investments().size)
+
+        assertEquals(2, repo.mergeDuplicatePlatformOrders())
+        val after = investments()
+        assertEquals(3, after.size)
+        assertNull("success email stored as a purchase", txns.getBySourceKey("email:<s-1>"))
+        assertTrue(txns.wasMatched("email:<s-1>"))
+        assertEquals(other.id, txns.getMatch("email:<s-2>")!!.txnId)
+        assertTrue("stray debit keeps no fund name", txns.get(axis3.id)!!.merchant != "HDFC Small Cap Fund Direct - Growth")
+        // Running it again changes nothing.
+        assertEquals(0, repo.mergeDuplicatePlatformOrders())
+    }
+
+    private val herGroww = allotment("MAHINDRA MANULIFE FLEXI CAP YOJANA", "4,999.75", "GME0001TESTH").replace("Hello Test User", "Hello Priya Nair")
+    private val hisOrder = paytmOrder("HDFC Small Cap Fund Direct-Growth", "5,000", "P-MF-HDFC-C-7").replace("Hi Test User", "Hi Arun Kumar")
+    private val hisDebit = "Debit transaction alert for Axis Bank A/c. Dear Arun Kumar, Your A/c no. XX1234 has been debited with INR 5000.00 by ACH-DR-BD-BSE Limited-TXVZ."
+
+    @Test fun aFamilyMembersFundPurchaseIsNotPaidByYourDebit() = runBlocking {
+        assertTrue(repo.ingestMessage(herGroww, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-h>"))
+        assertTrue(repo.ingestMessage(hisOrder, "alerts@paytmmoney.com", t0 + 60_000, Sources.EMAIL, "email:<ptm-7>"))
+        assertFalse(repo.ingestMessage(hisDebit, "alerts@axisbank.com", t0 + 3_600_000, Sources.EMAIL, "email:<axis-7>"))
+        val all = investments()
+        assertEquals(2, all.size)
+        assertNull(all.single { it.merchant.startsWith("Mahindra") }.accountId)
+        assertNotNull(all.single { it.merchant.startsWith("HDFC Small Cap") }.accountId)
+    }
+
+    @Test fun cleanUpUnpairsAFamilyMembersPurchaseFromYourDebit() = runBlocking {
+        val txns = db.txnDao()
+        // What the last build stored: your debit first, then her Groww email paired with it, and
+        // your own Paytm order recorded again on its own.
+        assertTrue(repo.ingestMessage(hisDebit, "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-7>"))
+        val debit = txns.getBySourceKey("email:<axis-7>")!!
+        txns.addMatch(SourceMatch("email:<groww-h>", debit.id, Sources.EMAIL, herGroww))
+        txns.update(debit.copy(merchant = "Mahindra Manulife Flexi Cap Yojana"))
+        txns.insert(Txn(amountPaise = 5_000_00, isIncome = false, timestamp = t0 + 60_000, merchant = "HDFC Small Cap Fund Direct - Growth",
+            category = "Investments", needsReview = false, accountId = null, mode = "OTHER", source = Sources.EMAIL, sourceKey = "email:<ptm-7>",
+            reference = "P-MF-HDFC-C-7", rawText = hisOrder))
+        assertTrue(repo.mergeDuplicatePlatformOrders() >= 2)
+        val all = investments()
+        assertEquals(2, all.size)
+        val his = all.single { it.merchant.startsWith("HDFC Small Cap") }
+        assertNotNull("your debit pays your own order", his.accountId)
+        val hers = all.single { it.merchant.startsWith("Mahindra") }
+        assertNull(hers.accountId)
+        assertEquals(4_999_75L, hers.amountPaise)
+        assertEquals(0, repo.mergeDuplicatePlatformOrders())
+    }
 }
