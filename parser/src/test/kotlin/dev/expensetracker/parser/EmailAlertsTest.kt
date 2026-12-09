@@ -45,6 +45,15 @@ class EmailAlertsTest {
         ))
     }
 
+    @Test fun spendTargetOfferIsIgnored() {
+        assertNull(TransactionParser.parse(
+            "Spend and unlock bonus YES Rewardz with YES BANK Credit Card. To view this message in HTML format, click here " +
+                "Earn & Celebrate With Every Spend Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your " +
+                "YES BANK Credit Card 1234. Hurry! Offer valid till 30 th November 2026.",
+            "customer.communication@custcom.yes.bank.in",
+        ))
+    }
+
     @Test fun milestoneVoucherIsIgnored() {
         assertNull(TransactionParser.parse(
             "Download Now | Rs. 500 Milestone Gift Voucher from HDFC BANK MONEYBACK PLUS CREDIT CARD. HDFC Dear CUSTOMER, Congrats! " +

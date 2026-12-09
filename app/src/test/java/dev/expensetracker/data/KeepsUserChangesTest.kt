@@ -151,7 +151,23 @@ class KeepsUserChangesTest {
         assertEquals("Saree shop", txns.getBySourceKey("email:<scapia-b>")!!.merchant)
     }
 
-    private val growwSip ="SIP: Units allocated. Hello Test User, It’s done! Mutual fund units have been allocated to your portfolio. " +
+    @Test fun repairDropsASpendOfferButKeepsOneTheUserConfirmed() = runBlocking {
+        val offer = "Spend and unlock bonus YES Rewardz with YES BANK Credit Card. To view this message in HTML format, click here " +
+            "Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your YES BANK Credit Card 1234."
+        val txns = db.txnDao()
+        // What an older build stored for two such offers.
+        for (key in listOf("email:<offer-a>", "email:<offer-b>")) {
+            txns.insert(Txn(amountPaise = 82_000_00, isIncome = false, timestamp = t0, merchant = "view this message in HTML format",
+                category = "Other", needsReview = true, accountId = null, mode = "CARD", source = Sources.EMAIL,
+                sourceKey = key, rawText = offer))
+        }
+        repo.setCategory(txns.getBySourceKey("email:<offer-b>")!!.id, "Shopping", rememberForMerchant = false)
+        repo.repairEmailTransactions()
+        assertNull("offer stayed a transaction", txns.getBySourceKey("email:<offer-a>"))
+        assertEquals("Shopping", txns.getBySourceKey("email:<offer-b>")!!.category)
+    }
+
+    private val growwSip = "SIP: Units allocated. Hello Test User, It’s done! Mutual fund units have been allocated to your portfolio. " +
         "SCHEME NAME PGIM INDIA MIDCAP OPPORTUNITIES FUND - DIRECT PLAN - GROWTH SIP AMOUNT ₹4,999.75 UNITS ALLOCATED 63.248 ORDER ID GME0001TESTA"
     private val growwSip2 = growwSip.replace("PGIM INDIA MIDCAP OPPORTUNITIES FUND", "MAHINDRA MANULIFE FLEXI CAP YOJANA").replace("TESTA", "TESTB")
 

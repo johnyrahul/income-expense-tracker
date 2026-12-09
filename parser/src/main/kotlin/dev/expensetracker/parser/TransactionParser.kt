@@ -33,6 +33,8 @@ object TransactionParser {
         Regex("""\bloan (facility|option|benefit|offer)\b|\bloan amount of\b.{0,60}\bavailable\b""", RegexOption.IGNORE_CASE),
         // Promos ("zero processing fee ... ₹399 saved"), milestone vouchers and gift cards.
         Regex("""\b(zero|0) processing fee\b|\bprocessing fee is on us\b|\bgift (voucher|card|code)\b|\bmilestone\b""", RegexOption.IGNORE_CASE),
+        // Spend-target offers ("Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your Card").
+        Regex("""\bspending (a )?minimum of\b|\bminimum spends? of\b|\bspend and unlock\b|\bunlock (a )?bonus\b""", RegexOption.IGNORE_CASE),
         // "We have converted the purchase ... into EMIs": the purchase was already reported.
         Regex("""\bconverted\b.{0,100}\binto (equated monthly|emi)|\bemi on card\b""", RegexOption.IGNORE_CASE),
         // Loan overdue / demand notices.
