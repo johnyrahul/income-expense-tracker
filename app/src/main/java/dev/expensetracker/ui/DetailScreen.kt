@@ -108,11 +108,12 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit, onEdit: (Long)
                     }
                 }
             }
-            if (t.isIncome && t.category !in MonthOverview.INCOME && t.category != MonthOverview.REFUND &&
+            if (t.isIncome && !MonthOverview.countsAsIncome(true, t.category, t.userSet) && t.category != MonthOverview.REFUND &&
                 t.category !in Categorizer.NON_SPEND_CATEGORIES
             ) {
                 Text(
-                    "Not counted as income: only salary and dividends are. Set the category to Salary or Dividend if it is one.",
+                    if (t.userSet) "Not counted as income: ${t.category} is money moving, not earnings. Pick another category if it was income."
+                    else "Not counted as income yet: only salary, dividends and interest are counted on their own. Pick its category below to count it as income.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

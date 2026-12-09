@@ -296,6 +296,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         category = txn.category,
         merchant = txn.merchant,
         intoSavings = account?.isSavings == true,
+        userSet = txn.userSet,
     )
 
     // ---- Credit card bills ----

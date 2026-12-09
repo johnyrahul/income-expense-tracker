@@ -15,6 +15,8 @@ data class OverviewEntry(
     val merchant: String = "",
     /** The money landed in an account the user marked as savings (e.g. Sukanya, PPF). */
     val intoSavings: Boolean = false,
+    /** The user chose this transaction's category themselves. */
+    val userSet: Boolean = false,
 )
 
 /** Which overview card a transaction counts towards. */
@@ -54,6 +56,21 @@ object MonthOverview {
      * Interest (bond payouts, savings interest) counts as income (asked for 2026-12-08).
      */
     val INCOME = setOf(SALARY, DIVIDEND, INTEREST)
+
+    /**
+     * Credits that are never income, even when the user chose the category: money moving
+     * (transfers, investments sold or redeemed) and refunds.
+     */
+    private val NEVER_INCOME = setOf(Categorizer.TRANSFERS, INVESTMENTS, REFUND)
+
+    /**
+     * True when a credit counts as income: salary, dividends and interest always, and any other
+     * category the user picked for it themselves (e.g. Business), since tagging it as income is
+     * their call. Guessed categories other than those three don't count.
+     */
+    fun countsAsIncome(isIncome: Boolean, category: String, userSet: Boolean): Boolean =
+        isIncome && category !in Categorizer.NON_SPEND_CATEGORIES && category != Categorizer.CARD_BILL &&
+            (category in INCOME || (userSet && category !in NEVER_INCOME))
 
     /** Credits into a savings account that are the user's own money going in, not earnings. */
     private val SAVINGS_DEPOSIT_CATEGORIES = setOf(
@@ -98,7 +115,7 @@ object MonthOverview {
             !e.isIncome && e.category == INVESTMENTS -> Bucket.INVESTED
             !e.isIncome -> Bucket.SPENT
             e.category == REFUND -> Bucket.REFUND
-            e.category in INCOME -> Bucket.INCOME
+            countsAsIncome(e.isIncome, e.category, e.userSet) -> Bucket.INCOME
             else -> Bucket.MOVED
         }
     }

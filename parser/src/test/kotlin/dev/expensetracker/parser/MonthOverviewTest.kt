@@ -20,7 +20,8 @@ class MonthOverviewTest {
         category: String,
         merchant: String = "",
         savings: Boolean = false,
-    ) = OverviewEntry(nextId++, rupees * 100, income, at(date), category, merchant, savings)
+        userSet: Boolean = false,
+    ) = OverviewEntry(nextId++, rupees * 100, income, at(date), category, merchant, savings, userSet)
 
     @Test
     fun investmentsAreNotSpendingAndRefundsReduceSpending() {
@@ -165,5 +166,28 @@ class MonthOverviewTest {
         assertEquals(9_000_00L, t.investedPaise)
         assertEquals(9_000_00L, t.spentPaise)
         assertEquals(1, t.movedCount)
+    }
+
+    @Test
+    fun aCreditTheUserTaggedAsIncomeCounts() {
+        val business = e(33_954, true, "2026-12-09", "Business", "PRADHAN", userSet = true)
+        val other = e(1_000, true, "2026-12-09", Categorizer.OTHER, userSet = true)
+        // Guessed categories other than salary, dividends and interest still don't count.
+        val guessed = e(5_000, true, "2026-12-09", "Business")
+        // The user saying it's a transfer, a refund or an investment sold isn't income.
+        val transfer = e(2_000, true, "2026-12-09", Categorizer.TRANSFERS, userSet = true)
+        val self = e(30_000, true, "2026-12-09", Categorizer.SELF_TRANSFER, userSet = true)
+        val refund = e(300, true, "2026-12-09", "Refund", userSet = true)
+        val sold = e(7_000, true, "2026-12-09", "Investments", userSet = true)
+        val list = listOf(business, other, guessed, transfer, self, refund, sold)
+        val b = MonthOverview.buckets(list)
+        assertEquals(Bucket.INCOME, b[business.id])
+        assertEquals(Bucket.INCOME, b[other.id])
+        assertEquals(Bucket.MOVED, b[guessed.id])
+        assertEquals(Bucket.MOVED, b[transfer.id])
+        assertEquals(Bucket.MOVED, b[self.id])
+        assertEquals(Bucket.REFUND, b[refund.id])
+        assertEquals(Bucket.MOVED, b[sold.id])
+        assertEquals(34_954_00L, MonthOverview.totals(list).incomePaise)
     }
 }
