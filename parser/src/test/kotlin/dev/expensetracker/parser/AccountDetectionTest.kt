@@ -251,6 +251,9 @@ class AccountDetectionTest {
 
     @Test fun mandateSetupAndDishonourAreIgnored() {
         assertNull(TransactionParser.parse("UPI mandate set up for Google for INR 89.00 on your A/c XX1648. - Axis Bank", "AX-AXISBK-S"))
+        assertNull(TransactionParser.parse("Interest / Redemption Credit - Purple Finance Limited NCD. Interest Intimation – Purple Finance Limited 12-11-2026 Dear Debenture holder, Sub: Payment of Interest / Redemption Amount on Non-Convertible Debentures. We wish to inform you that the interest / redemption, on Non-Convertible Debentures has been credited to your bank account through NEFT. Net Interest / Redemption Amount (₹) 1,186 Bank Name State Bank of India Bank Account No. XXXXXXXXXXXX4555", "investor@registrar.in"))
+        // A registrar's notice without the usual words: matched on "debenture holder" alone.
+        assertNull(TransactionParser.parse("Dear Debenture Holder, interest of Rs. 500.00 on your NCDs has been credited to your account XX1234 on 01/11/2026.", "ncd@issuer.in"))
         // A debenture issuer's notice of interest sent to the bank; the bank's own alert is the record.
         assertNull(TransactionParser.parse("Muthoot Mcred Limited - Intimation of Electronic credit. Dear Debenture holder, Subject: Intimation of Electronic credit We are pleased to inform you that Interest in respect of debentures has been forwarded to your bank for crediting your account through NACH. 5. Bank Name State Bank of India 6. Account No. XXXXXXXXXXXX4555 12. Gross Interest Rs.79.00 13. Tax# Rs.0.00 14. Net Interest Rs.79.00 15. Date of Credit 09/11/2026", "ncd@muthoottu.com"))
         assertNull(TransactionParser.parse("Your NACH premium of Rs.13367.00 for policy 123456789 is dishonoured by your Bank. -LIC", "JD-LICIND-S"))
