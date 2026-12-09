@@ -238,7 +238,7 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
             item { AccountsBanner(unreviewedAccounts, onAccounts) }
         }
         if (reviewCount > 0) {
-            item { ReviewBanner(reviewCount) { vm.openTransactions(TxnFilter.REVIEW) } }
+            item { ReviewBanner(reviewCount, period(overview.month)) { vm.openTransactions(TxnFilter.REVIEW) } }
         }
         if (budget.lines.isNotEmpty()) {
             item { BudgetBanner(budget) { vm.showTab(HomeTab.CATEGORIES) } }
@@ -470,7 +470,7 @@ private fun filterNote(v: TxnListView): String? = when (v.filter) {
     TxnFilter.INCOME -> "Salary and dividends only. Other money received is under Transfers; refunds and cashback reduce Spent."
     TxnFilter.INVESTED -> "Investments, plus money put into accounts you marked as savings."
     TxnFilter.TRANSFERS -> "Between your own accounts, money lent or paid back, credit card bills, and money received that isn't salary or a dividend. Not counted as income or spending."
-    TxnFilter.REVIEW -> "From this month. Tap one to set its category."
+    TxnFilter.REVIEW -> "Only the month shown above. Tap one to set its category."
     TxnFilter.ALL -> null
 }
 
@@ -625,7 +625,7 @@ private fun OverviewLine(text: String, tag: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ReviewBanner(count: Int, onClick: () -> Unit) {
+private fun ReviewBanner(count: Int, period: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
@@ -635,7 +635,7 @@ private fun ReviewBanner(count: Int, onClick: () -> Unit) {
             Spacer(Modifier.padding(6.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (count == 1) "1 transaction needs your review" else "$count transactions need your review",
+                    if (count == 1) "1 transaction $period needs your review" else "$count transactions $period need your review",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
@@ -680,12 +680,12 @@ private fun AccountsBanner(count: Int, onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                if (count == 1) "1 account found in your messages" else "$count accounts found in your messages",
+                if (count == 1) "1 new account found in your bank emails" else "$count new accounts found in your bank emails",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                "Tap to mark which ones are yours. Others are left out of your totals.",
+                "Tap to mark which ones are yours (the same list as Review accounts in Settings). Others are left out of your totals. This goes away once all are marked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
