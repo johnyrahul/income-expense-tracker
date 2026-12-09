@@ -35,7 +35,7 @@ object StatementParser {
     private val NOT_A_CARD_STATEMENT = Regex(
         """\b(?:savings|current|salary)\s+(?:a/?c|account)\b.{0,40}\bstatement\b|\baccount statement\b|\bconsolidated account statement\b|\bmutual fund\b|\bfolio\b|\bdemat\b|\bloan account\b|\binterest certificate\b|\btax\b.{0,20}\bstatement\b|\bnsdl\b|\bcdsl\b|\breward\s+points?\s+(?:e-?)?statement\b|\bpoints\s+worth\b|""" +
             // Newsletters (CRED "the fine print, explained": "you spend ₹45,000 on a card ... your statement").
-            """\bthe fine print\b|\bcredit utili[sz]ation ratio\b|\bno-cost emi\b""",
+            """\bthe fine print,? explained\b|\bcredit utili[sz]ation ratio (?:decoded|means)\b|\blet.s get into the fine print\b""",
         RegexOption.IGNORE_CASE,
     )
     /** A payment confirmation or a card spend alert that happens to say "statement" in its footer. */
