@@ -9,7 +9,7 @@ class RulesTest {
         assertEquals(17, Rules.expense.size)
         assertEquals(5, Rules.income.size)
         assertEquals(20, Rules.banks.size)
-        assertEquals(21, Rules.ignore.size)
+        assertEquals(22, Rules.ignore.size)
         assertEquals(listOf("sbiupi"), Rules.upiAppSenders)
         assertEquals(listOf("wintwealth", "paytmmoney", "cred.club"), Rules.platformSenders)
         assertTrue("units allocated" in Rules.gmailSubjectWords)
