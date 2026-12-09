@@ -281,9 +281,12 @@ suspend fun TransactionRepository.repairEmailTransactions(): Int = db.withTransa
         val current = t.accountId?.let { accounts.get(it) }
         // Move it only when the email clearly names another account (e.g. a card's last digits
         // instead of its first ones); otherwise keep the account found with the sender's help.
-        val account = if (p.bank != null && p.accountLast4 != null &&
+        val singleCard = p.bank != null && TransactionParser.isSingleCardAlert(t.rawText, p)
+        val account = if (singleCard && current?.kind != AccountKinds.CASH) {
+            accountFor(p, t.rawText) ?: current
+        } else if (p.bank != null && p.accountLast4 != null &&
             (current == null || (current.last4 != p.accountLast4 && current.kind != AccountKinds.CASH))
-        ) accountFor(p) ?: current else current
+        ) accountFor(p, t.rawText) ?: current else current
         if (account?.ownership == Ownership.NOT_MINE) { txns.delete(t.id); changed++; continue }
         var updated = t.copy(
             accountId = account?.id,
@@ -356,4 +359,33 @@ suspend fun TransactionRepository.repairStatements() = db.withTransaction {
         statements.delete(st.id)
         markEmailRead(st.sourceKey)
     }
+}
+
+/**
+ * Scapia is one card per person, but its emails show different digits (virtual, physical, add-on,
+ * reissued card), and each became its own card. Moves every card entry whose alerts all name such a
+ * product into the bank's one card (no digits), keeping the user's ownership, name and default
+ * category, and remembers the digits so later alerts land there too. Entries the user marked
+ * "not mine" are left alone. Returns how many entries were merged.
+ */
+internal suspend fun TransactionRepository.mergeSingleCardAccounts(): Int {
+    var merged = 0
+    for (from in accounts.getAll()) {
+        if (from.kind != AccountKinds.CREDIT_CARD || from.last4.isBlank() || from.ownership == Ownership.NOT_MINE) continue
+        val onIt = txns.getOn(from.id)
+        if (onIt.isEmpty() || !onIt.all { TransactionParser.namesSingleCardProduct(it.rawText) }) continue
+        var into = getOrCreateAccount(from.bank, "", from.kind, null)
+        if (into.id == from.id) continue
+        val keep = into.copy(
+            ownership = if (into.ownership == Ownership.UNKNOWN) from.ownership else into.ownership,
+            name = if (into.name == defaultAccountName(into.bank, into.last4, into.kind) &&
+                from.name != defaultAccountName(from.bank, from.last4, from.kind)
+            ) from.name else into.name,
+            defaultCategory = into.defaultCategory ?: from.defaultCategory,
+        )
+        if (keep != into) { accounts.update(keep); into = keep }
+        mergeAccounts(from, into)
+        merged++
+    }
+    return merged
 }
