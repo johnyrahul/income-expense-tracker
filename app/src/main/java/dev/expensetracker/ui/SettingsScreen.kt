@@ -77,7 +77,6 @@ fun SettingsScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onAccounts: () -> Unit,
-    onBudget: () -> Unit,
 ) {
     val context = LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -117,9 +116,23 @@ fun SettingsScreen(
             GmailSection(vm, busy, context)
 
             HorizontalDivider()
-            Section("Budgets")
-            Hint("Monthly limits per category. The Categories tab shows how each one is going.")
-            OutlinedButton(onClick = onBudget, modifier = Modifier.testTag("openBudgets")) { Text("Budgets") }
+            Section("Budget alerts")
+            val budgetAlerts by vm.budgetAlerts.collectAsStateWithLifecycle()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Tell me when a category reaches 80% of its monthly limit, and when it goes over. Limits are set in the Budget tab.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = budgetAlerts,
+                    onCheckedChange = {
+                        vm.setBudgetAlerts(it)
+                        if (it && Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    modifier = Modifier.testTag("budgetAlerts"),
+                )
+            }
 
             HorizontalDivider()
             Section("Card bill reminders")

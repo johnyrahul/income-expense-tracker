@@ -30,6 +30,8 @@ import java.util.concurrent.TimeUnit
 class BillReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         BillReminder.check(applicationContext)
+        // Manual and cash entries count towards budgets too.
+        runCatching { BudgetReminder.check(applicationContext) }
         return Result.success()
     }
 }

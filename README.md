@@ -20,10 +20,16 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   "Same for this merchant", and future payments to that merchant are categorized without asking.
 - **Credit card bills aren't double counted**: card bill payments and self transfers are shown but left
   out of income and spending totals.
-- **Three tabs for the month**: Overview (income, spent, invested and left over, with the change
-  from last month), Categories (spending per category with each budget's status) and Transactions
-  (search, filter chips and every transaction by day). Tap a transaction to see full details and
-  the original email. Budgets and accounts are in Settings.
+- **Four tabs for the month**: Overview (income, spent, invested and left over, with the change
+  from last month), Categories (spending per category with each budget's status), Transactions
+  (search, filter chips and every transaction by day) and Budget. Tap a transaction to see full
+  details and the original email. Accounts are in Settings.
+- **Budget**: a monthly limit per category, for every month or just one. This month shows spent
+  against the limits with a tick for an even pace, each category as Over / Close (80%+) / On track
+  with what's over or left, and the categories with spending but no limit. Last 6 months is a
+  category-by-month table (orange over, green under; tap a cell for those transactions) with a
+  list of where you overspent. Alerts at 80% and when a category goes over, once a month each
+  (Settings > Budget alerts).
 - **Credit card bills**: statement emails become bills (never transactions): total due and due date
   per card. A bill shows Paid / Partly paid / Unpaid / Overdue from the payments after its statement:
   the card's payment-received email, or a CRED or bank payment of the same amount. Tap one to see

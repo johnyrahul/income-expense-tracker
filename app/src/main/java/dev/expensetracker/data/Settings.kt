@@ -214,6 +214,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("bill_reminders_enabled", true)
         set(v) = prefs.edit { putBoolean("bill_reminders_enabled", v) }
 
+    /** Notify when a category reaches 80% of its budget and when it goes over. */
+    var budgetAlertsEnabled: Boolean
+        get() = prefs.getBoolean("budget_alerts_enabled", true)
+        set(v) = prefs.edit { putBoolean("budget_alerts_enabled", v) }
+
+    /** Budget alerts already sent, as Budgets.alertKey()s, so each goes once per month. */
+    var budgetAlertsSent: Set<String>
+        get() = prefs.getStringSet("budget_alerts_sent", emptySet())!!.toSet()
+        set(v) = prefs.edit { putStringSet("budget_alerts_sent", v) }
+
     /** Ask for the phone's fingerprint, face or screen lock when opening the app. Off by default. */
     var appLockEnabled: Boolean
         get() = prefs.getBoolean("app_lock_enabled", false)

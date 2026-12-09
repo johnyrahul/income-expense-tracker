@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
@@ -76,8 +77,8 @@ import java.time.format.DateTimeFormatter
 private val MONTH_FMT = DateTimeFormatter.ofPattern("MMMM yyyy")
 
 /**
- * The main screen: one selected month shared by three bottom tabs (Overview, Categories,
- * Transactions). Settings, with Budgets and Accounts, opens from the gear.
+ * The main screen: one selected month shared by four bottom tabs (Overview, Categories,
+ * Transactions, Budget). Settings and Accounts open from the gear.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +108,7 @@ fun HomeScreen(
                                 HomeTab.OVERVIEW -> "Expense Tracker"
                                 HomeTab.CATEGORIES -> "Spending by category"
                                 HomeTab.TRANSACTIONS -> "Transactions"
+                                HomeTab.BUDGET -> "Budget"
                             },
                         )
                         gmailSyncLine(gmail)?.let {
@@ -156,6 +158,13 @@ fun HomeScreen(
                     label = { Text("Transactions") },
                     modifier = Modifier.testTag("tabTransactions"),
                 )
+                NavigationBarItem(
+                    selected = tab == HomeTab.BUDGET,
+                    onClick = { vm.showTab(HomeTab.BUDGET) },
+                    icon = { Icon(Icons.Default.Savings, null) },
+                    label = { Text("Budget") },
+                    modifier = Modifier.testTag("tabBudget"),
+                )
             }
         },
         floatingActionButton = {
@@ -187,6 +196,7 @@ fun HomeScreen(
                 HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onAccounts, onCardBills)
                 HomeTab.CATEGORIES -> CategoriesTab(vm)
                 HomeTab.TRANSACTIONS -> TransactionsTab(vm, onOpen, onReview)
+                HomeTab.BUDGET -> BudgetTab(vm)
             }
         }
     }
@@ -241,7 +251,7 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
             item { ReviewBanner(reviewCount) { vm.openTransactions(TxnFilter.REVIEW) } }
         }
         if (budget.lines.isNotEmpty()) {
-            item { BudgetBanner(budget) { vm.showTab(HomeTab.CATEGORIES) } }
+            item { BudgetBanner(budget) { vm.showBudgetHistory(false); vm.showTab(HomeTab.BUDGET) } }
         }
         if (summary.byCategory.isNotEmpty()) {
             item {
@@ -653,7 +663,7 @@ private fun ReviewBanner(count: Int, onClick: () -> Unit) {
 private fun BudgetBanner(b: BudgetMonth, onClick: () -> Unit) {
     val over = b.overCount
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onClick).testTag("budgetBanner"),
         colors = CardDefaults.cardColors(
             containerColor = if (over > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
         ),
@@ -664,7 +674,7 @@ private fun BudgetBanner(b: BudgetMonth, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                if (over == 0) "Within budget so far. Tap for details." else "Over budget on $over ${if (over == 1) "head" else "heads"}. Tap for details.",
+                if (over == 0) "Within budget so far. Tap for details." else "Over budget in $over ${if (over == 1) "category" else "categories"}. Tap for details.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
