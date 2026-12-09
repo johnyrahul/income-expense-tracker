@@ -36,6 +36,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result = coroutineScope {
         val app = applicationContext as ExpenseTrackerApp
         if (!app.settings.gmailCanSync) return@coroutineScope Result.success()
+        // A sync already running reads every account asked for meanwhile, so a second one would
+        // only wait for it (holding a wake lock) and then find nothing to do.
+        if (GmailImporter.isSyncing && GmailImporter.queued.value.isEmpty()) return@coroutineScope Result.success()
+        // The 2-hourly run skips itself when a sync (e.g. on app open) ran a short while ago.
+        if (inputData.getBoolean(KEY_PERIODIC, false) &&
+            System.currentTimeMillis() - app.settings.lastEmailCheckAt < RECENT_SYNC_MS
+        ) {
+            Log.i(TAG, "periodic sync skipped: Gmail was checked less than an hour ago")
+            return@coroutineScope Result.success()
+        }
         // Keep the notification's progress up to date. Starting a foreground service isn't
         // allowed from every state (e.g. a periodic run in the background); then the job runs
         // without one.
@@ -89,12 +99,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val NOW = "sync-now"
         private const val CHANNEL = "gmail-sync"
         private const val NOTIFICATION_ID = 2001
+        private const val KEY_PERIODIC = "periodic"
+        private val RECENT_SYNC_MS = TimeUnit.HOURS.toMillis(1)
 
         private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS)
                 .setConstraints(network)
+                .setInputData(androidx.work.workDataOf(KEY_PERIODIC to true))
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
         }

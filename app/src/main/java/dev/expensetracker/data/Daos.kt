@@ -139,6 +139,13 @@ interface TxnDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun markRead(email: ReadEmail)
 
+    /** Records an email as read with its text, replacing a record of it without text. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveRead(email: ReadEmail)
+
+    @Query("SELECT * FROM read_emails WHERE sourceKey = :key")
+    suspend fun getRead(key: String): ReadEmail?
+
     @Query("SELECT EXISTS(SELECT 1 FROM read_emails WHERE sourceKey = :key)")
     suspend fun wasRead(key: String): Boolean
 

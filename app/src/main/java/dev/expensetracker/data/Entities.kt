@@ -159,9 +159,21 @@ data class Budget(
 /**
  * An alert email the app has already downloaded and parsed, whether or not it was a transaction
  * (offers and OTPs match the search too). Later syncs skip it without downloading it again.
+ *
+ * Its subject, sender, time and squeezed body text are kept too, so the one-time passes after a
+ * parser fix read it again from here instead of downloading it from Gmail. Emails read by older
+ * builds have no text ([body] is null) and are downloaded once more when a pass needs them.
  */
 @Entity(tableName = "read_emails")
-data class ReadEmail(@PrimaryKey val sourceKey: String, val readAt: Long)
+data class ReadEmail(
+    @PrimaryKey val sourceKey: String,
+    val readAt: Long,
+    val subject: String? = null,
+    val sender: String? = null,
+    @ColumnInfo(defaultValue = "0") val receivedAt: Long = 0,
+    /** Body text with whitespace squeezed, cut to GmailImporter.STORED_BODY_CHARS. */
+    val body: String? = null,
+)
 
 /**
  * A credit card statement read from email: what is owed and by when. Never a transaction.

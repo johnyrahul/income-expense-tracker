@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class, CardStatement::class], version = 12, exportSchema = true)
+@Database(entities = [Account::class, Txn::class, MerchantRule::class, AccountAlias::class, DeletedSource::class, Budget::class, SourceMatch::class, ReadEmail::class, CardStatement::class], version = 13, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun txnDao(): TxnDao
@@ -20,7 +20,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "expense-tracker.db")
                 // v1 was the skeleton placeholder table; nothing real to keep.
                 .fallbackToDestructiveMigrationFrom(1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .build()
 
         /** v3 adds account aliases (for merged accounts) and savings accounts. Keeps all existing data. */
@@ -96,6 +96,15 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `accounts` ADD COLUMN `defaultCategory` TEXT")
+            }
+        }
+        /** v13 keeps the text of each email read, so parser fixes re-read it without downloading it. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `read_emails` ADD COLUMN `subject` TEXT")
+                db.execSQL("ALTER TABLE `read_emails` ADD COLUMN `sender` TEXT")
+                db.execSQL("ALTER TABLE `read_emails` ADD COLUMN `receivedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `read_emails` ADD COLUMN `body` TEXT")
             }
         }
         /** v11 adds credit card statements (bills), read from statement emails. */

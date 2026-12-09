@@ -51,4 +51,12 @@ class EmailTextTest {
     @Test fun htmlEntitiesAreDecoded() {
         assertEquals("₹ 99 at A&B 'x'", GmailImporter.htmlToText("&#8377; 99 at A&amp;B &#39;x&#x27;"))
     }
+
+    @Test fun storedTextGivesTheParserTheSameText() {
+        val body = "\n\n\n   Dear Customer,\n\tRs 250 debited   from A/c XX1234 " + "x".repeat(9000)
+        val stored = GmailImporter.squeeze(body).take(GmailImporter.STORED_BODY_CHARS)
+        assertEquals("Dear Customer, Rs 250 debited from A/c XX1234", stored.take(45))
+        // What the parser reads (at most 4,000 characters) is the same from the phone as from Gmail.
+        assertEquals(body.replace(Regex("\\s+"), " ").trim().take(4000), stored.take(4000))
+    }
 }

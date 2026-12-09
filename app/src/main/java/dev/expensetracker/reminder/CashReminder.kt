@@ -46,8 +46,11 @@ object CashReminder {
         }
     }
 
-    /** (Re)schedules the daily reminder at the time in settings. */
-    fun schedule(context: Context) {
+    /**
+     * Schedules the daily reminder at the time in settings. At app start ([replace] false) a
+     * reminder already scheduled is kept; [replace] is for a change of time.
+     */
+    fun schedule(context: Context, replace: Boolean = false) {
         val app = context.applicationContext as ExpenseTrackerApp
         val wm = WorkManager.getInstance(context)
         if (!app.settings.reminderEnabled) {
@@ -63,7 +66,8 @@ object CashReminder {
         val req = PeriodicWorkRequestBuilder<CashReminderWorker>(1, TimeUnit.DAYS)
             .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .build()
-        wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, req)
+        val policy = if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
+        wm.enqueueUniquePeriodicWork(WORK, policy, req)
     }
 
     fun show(context: Context) {

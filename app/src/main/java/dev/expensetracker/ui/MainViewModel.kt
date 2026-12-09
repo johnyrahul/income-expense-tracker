@@ -629,7 +629,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (announceSync) {
             announceSync = false
             GmailImporter.lastSyncResult?.let { r ->
-                _message.value = r.error ?: "Checked ${r.scanned} emails, added ${r.added} transactions"
+                _message.value = r.error
+                    ?: if (r.scanned == 0) "No new bank emails" else "Checked ${r.scanned} emails, added ${r.added} transactions"
             }
         }
     }
@@ -637,7 +638,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setReminder(enabled: Boolean, minuteOfDay: Int) {
         settings.reminderEnabled = enabled
         settings.reminderMinuteOfDay = minuteOfDay
-        CashReminder.schedule(app)
+        CashReminder.schedule(app, replace = true)
     }
 
     fun exportCsv(uri: Uri) = runBusy {

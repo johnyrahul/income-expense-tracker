@@ -83,7 +83,24 @@ class Settings(context: Context) {
             get() = prefs.getLong(key("last_email_scan"), 0)
             set(v) = prefs.edit { putLong(key("last_email_scan"), v) }
 
-        /** True when Gmail rejected the saved app password (revoked or changed): the user must enter a new one. */
+        /**
+         * Where the last complete pass got to in All Mail: its UIDVALIDITY and UIDNEXT. The next
+         * sync asks only for emails added since (UIDs only grow), instead of searching by date.
+         * 0 when unknown; then the date window is searched.
+         */
+        var uidValidity: Long
+            get() = prefs.getLong(key("gmail_uid_validity"), 0)
+            set(v) = prefs.edit { putLong(key("gmail_uid_validity"), v) }
+
+        var uidNext: Long
+            get() = prefs.getLong(key("gmail_uid_next"), 0)
+            set(v) = prefs.edit { putLong(key("gmail_uid_next"), v) }
+
+        /** The name of the account's All Mail folder (it depends on the account's language), once found. */
+        var allMailFolder: String
+            get() = prefs.getString(key("gmail_all_mail"), "").orEmpty()
+            set(v) = prefs.edit { putString(key("gmail_all_mail"), v) }
+
         /** Which one-time pass over past card statement emails this account has had. */
         var statementScanVersion: Int
             get() = prefs.getInt(key("statement_scan_version"), 0)
@@ -220,6 +237,7 @@ class Settings(context: Context) {
         private val ACCOUNT_KEYS = listOf(
             "last_email_scan", "gmail_needs_sign_in", "last_email_status", "last_email_check_at",
             "last_email_added", "last_email_scanned", "gmail_last_error", "gmail_last_error_at",
+            "gmail_uid_validity", "gmail_uid_next", "gmail_all_mail",
         )
 
         /** How far back the first scan looks. */
