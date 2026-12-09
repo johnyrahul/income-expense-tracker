@@ -88,7 +88,6 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onReview: () -> Unit,
     onSettings: () -> Unit,
-    onAccounts: () -> Unit,
     onCardBills: () -> Unit = {},
 ) {
     val tab by vm.tab.collectAsStateWithLifecycle()
@@ -184,7 +183,7 @@ fun HomeScreen(
             }
             MonthHeader(month, vm::previousMonth, vm::nextMonth)
             when (tab) {
-                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onAccounts, onCardBills)
+                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onCardBills)
                 HomeTab.CATEGORIES -> CategoriesTab(vm)
                 HomeTab.TRANSACTIONS -> TransactionsTab(vm, onOpen, onReview)
             }
@@ -193,7 +192,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: () -> Unit, onCardBills: () -> Unit) {
+private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: () -> Unit) {
     val monthBills by vm.monthBills.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
@@ -201,7 +200,6 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
     val gmail by vm.gmail.collectAsStateWithLifecycle()
-    val unreviewedAccounts by vm.unreviewedAccounts.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
 
     LazyColumn(
@@ -233,9 +231,6 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onAccounts: (
         }
         if (gmail.anyNeedsSignIn) {
             item { SignInBanner(onSettings) }
-        }
-        if (unreviewedAccounts > 0) {
-            item { AccountsBanner(unreviewedAccounts, onAccounts) }
         }
         if (reviewCount > 0) {
             item { ReviewBanner(reviewCount, period(overview.month)) { vm.openTransactions(TxnFilter.REVIEW) } }
@@ -667,28 +662,6 @@ private fun BudgetBanner(b: BudgetMonth, onClick: () -> Unit) {
             Text(
                 if (over == 0) "Within budget so far. Tap for details." else "Over budget on $over ${if (over == 1) "head" else "heads"}. Tap for details.",
                 style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountsBanner(count: Int, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onClick)
-            .testTag("accountsBanner"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                if (count == 1) "1 new account found in your bank emails" else "$count new accounts found in your bank emails",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Text(
-                "Tap to mark which ones are yours (the same list as Review accounts in Settings). Others are left out of your totals. This goes away once all are marked.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
     }

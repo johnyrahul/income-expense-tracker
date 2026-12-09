@@ -146,34 +146,40 @@ fun SettingsScreen(
                 if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
 
-            HorizontalDivider()
-            Section("Accounts and cards")
             val unreviewed by vm.unreviewedAccounts.collectAsStateWithLifecycle()
-            Hint("Accounts and cards are found automatically from your alerts. Mark which ones are yours, rename them, or merge duplicates.")
-            val mine = accounts.filter { it.ownership == Ownership.MINE }
+            val found = accounts.filter { it.kind != AccountKinds.CASH }
             listOf(
-                "Bank accounts" to mine.filter { it.kind == AccountKinds.BANK },
-                "Credit cards" to mine.filter { it.kind == AccountKinds.CREDIT_CARD },
-                "FASTag and wallets" to mine.filter { it.kind == AccountKinds.WALLET },
-                "Cash" to mine.filter { it.kind == AccountKinds.CASH },
-            ).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("$title (${list.size})", style = MaterialTheme.typography.titleSmall)
-                        list.forEach { a ->
-                            Text(
-                                a.name + if (a.isSavings) " · savings" else "",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                Triple("Bank accounts", "bank accounts", setOf(AccountKinds.BANK, AccountKinds.WALLET)),
+                Triple("Credit cards", "cards", setOf(AccountKinds.CREDIT_CARD)),
+            ).forEach { (title, noun, kinds) ->
+                HorizontalDivider()
+                Section(title)
+                val mine = accounts.filter { it.ownership == Ownership.MINE && it.kind in kinds }
+                val toConfirm = found.count { it.ownership == Ownership.UNKNOWN && it.kind in kinds }
+                val notMine = found.count { it.ownership == Ownership.NOT_MINE && it.kind in kinds }
+                if (mine.isEmpty()) {
+                    Hint("You haven't marked any $noun as yours yet.")
+                } else {
+                    Card(Modifier.fillMaxWidth().testTag("settings_$noun")) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            mine.sortedWith(compareBy({ it.kind }, { it.name })).forEach { a ->
+                                Text(
+                                    a.name + if (a.isSavings) " · savings" else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
                         }
                     }
                 }
+                val status = listOfNotNull(
+                    "$toConfirm to confirm".takeIf { toConfirm > 0 },
+                    "$notMine marked not mine".takeIf { notMine > 0 },
+                )
+                if (status.isNotEmpty()) Hint(status.joinToString(" · ").replaceFirstChar { it.uppercase() } + ".")
             }
-            if (mine.none { it.kind != AccountKinds.CASH }) {
-                Hint("You haven't marked any accounts or cards as yours yet.")
-            }
-            OutlinedButton(onClick = onAccounts) {
-                Text(if (unreviewed > 0) "Review accounts ($unreviewed to confirm)" else "Manage accounts (${accounts.size})")
+            Hint("Found automatically from your bank emails. Mark which ones are yours, rename them, or merge duplicates. Ones marked not mine are left out of your totals.")
+            OutlinedButton(onClick = onAccounts, modifier = Modifier.testTag("reviewAccounts")) {
+                Text(if (unreviewed > 0) "Review accounts and cards ($unreviewed to confirm)" else "Manage accounts and cards (${found.size})")
             }
 
             HorizontalDivider()
