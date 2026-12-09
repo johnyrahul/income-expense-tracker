@@ -168,9 +168,6 @@ class FundAllotmentImportTest {
         // NN50: order merged with its debit, and its success email stored as a second purchase.
         assertTrue(repo.ingestMessage(paytmOrder(nn50, "5,000", "P-MF-ICIPR-C-1"), "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<o-1>"))
         assertFalse(repo.ingestMessage(bseDebit("5000.00"), "alerts@axisbank.com", t0 + 3_600_000, Sources.EMAIL, "email:<axis-1>"))
-        txns.insert(Txn(amountPaise = 5_000_00, isIncome = false, timestamp = t0 + day, merchant = "ICICI Prudential Nifty Next 50 Index Direct - Growth",
-            category = "Investments", needsReview = false, accountId = null, mode = "OTHER", source = Sources.EMAIL, sourceKey = "email:<s-1>",
-            reference = "P-MF-ICIPR-C-1", rawText = paytmSuccess(nn50, "5,000", "P-MF-ICIPR-C-1")))
         // Small cap: its success email paired by mistake with another, unnamed debit.
         assertTrue(repo.ingestMessage(paytmOrder(small, "5,000", "P-MF-HDFC-C-2"), "alerts@paytmmoney.com", t0 + 60_000, Sources.EMAIL, "email:<o-2>"))
         assertFalse(repo.ingestMessage(bseDebit("5000.00").replace("TXVN", "TXVM"), "alerts@axisbank.com", t0 + 3_700_000, Sources.EMAIL, "email:<axis-2>"))
@@ -180,6 +177,9 @@ class FundAllotmentImportTest {
         val axis3 = txns.getBySourceKey("email:<axis-3>")!!
         txns.addMatch(SourceMatch("email:<s-2>", axis3.id, Sources.EMAIL, paytmSuccess(small, "5,000", "P-MF-HDFC-C-2")))
         txns.update(axis3.copy(merchant = "HDFC Small Cap Fund Direct - Growth"))
+        txns.insert(Txn(amountPaise = 5_000_00, isIncome = false, timestamp = t0 + day, merchant = "ICICI Prudential Nifty Next 50 Index Direct - Growth",
+            category = "Investments", needsReview = false, accountId = null, mode = "OTHER", source = Sources.EMAIL, sourceKey = "email:<s-1>",
+            reference = "P-MF-ICIPR-C-1", rawText = paytmSuccess(nn50, "5,000", "P-MF-ICIPR-C-1")))
         assertEquals(4, investments().size)
 
         assertEquals(2, repo.mergeDuplicatePlatformOrders())
