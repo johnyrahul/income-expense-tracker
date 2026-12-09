@@ -88,4 +88,41 @@ class FundAllotmentImportTest {
         assertTrue(repo.ingestMessage(bankDebit("222222222222"), "AD-HDFCBK", t0 + 60_000, Sources.EMAIL, "email:<bank-2>"))
         assertEquals(2, investments().size)
     }
+
+    private fun paytmOrder(fund: String, amount: String, id: String) =
+        "Order Sent to AMC. ₹$amount Order Sent to AMC Hi Test User, Your below investment has been successfully placed with the AMC. " +
+            "$fund SIP AMC usually takes 4-5 business days to confirm the investment. Transaction ID: $id"
+    private fun bseDebit(amount: String) =
+        "Debit transaction alert for Axis Bank A/c. Your A/c no. XX1234 has been debited with INR $amount by ACH-DR-BD-BSE Limited-TXVN."
+
+    @Test fun paytmOrderAloneIsTheInvestment() = runBlocking {
+        assertTrue(repo.ingestMessage(paytmOrder("HDFC Small Cap Fund Direct- Growth", "5,000", "P-MF-TEST-1"), "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<ptm-1>"))
+        val t = investments().single()
+        assertEquals("HDFC Small Cap Fund Direct - Growth", t.merchant)
+        assertEquals(5_000_00L, t.amountPaise)
+        assertEquals("P-MF-TEST-1", t.reference)
+    }
+
+    @Test fun paytmOrderAndBseDebitAreOnePaymentEitherWay() = runBlocking {
+        // Debit first, then two same-amount orders and one more debit.
+        assertTrue(repo.ingestMessage(bseDebit("10000.00"), "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-1>"))
+        assertFalse(repo.ingestMessage(paytmOrder("HSBC Small Cap Fund Direct-Growth", "10,000", "P-MF-TEST-2"), "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-2>"))
+        assertTrue(repo.ingestMessage(paytmOrder("PGIM India Midcap Fund Direct-Growth", "10,000", "P-MF-TEST-3"), "alerts@paytmmoney.com", t0 + 3_700_000, Sources.EMAIL, "email:<ptm-3>"))
+        assertFalse(repo.ingestMessage(bseDebit("10000.00").replace("TXVN", "TXVM"), "alerts@axisbank.com", t0 + 3_800_000, Sources.EMAIL, "email:<axis-2>"))
+        val all = investments()
+        assertEquals(2, all.size)
+        assertEquals(setOf("HSBC Small Cap Fund Direct - Growth", "PGIM India Midcap Fund Direct - Growth"), all.map { it.merchant }.toSet())
+        assertTrue(all.all { it.accountId != null })
+        repo.repairEmailTransactions()
+        assertEquals(setOf("HSBC Small Cap Fund Direct - Growth", "PGIM India Midcap Fund Direct - Growth"), investments().map { it.merchant }.toSet())
+    }
+
+    @Test fun debitNamedByAnEarlierBuildIsNotDoubledWhenItsOrderIsReadAgain() = runBlocking {
+        assertTrue(repo.ingestMessage(bseDebit("5000.00"), "alerts@axisbank.com", t0, Sources.EMAIL, "email:<axis-1>"))
+        // Earlier builds only renamed the debit, keeping no link to the order email.
+        val d = investments().single()
+        db.txnDao().update(d.copy(merchant = "HDFC Small Cap Fund Direct - Growth"))
+        assertFalse(repo.ingestMessage(paytmOrder("HDFC Small Cap Fund Direct- Growth", "5,000", "P-MF-TEST-1"), "alerts@paytmmoney.com", t0 + 3_600_000, Sources.EMAIL, "email:<ptm-1>", ignoreRead = true))
+        assertEquals(1, investments().size)
+    }
 }

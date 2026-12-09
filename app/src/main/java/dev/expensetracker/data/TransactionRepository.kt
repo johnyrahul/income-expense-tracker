@@ -8,7 +8,6 @@ import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
 import dev.expensetracker.parser.FundAllotment
 import dev.expensetracker.parser.FundAllotments
-import dev.expensetracker.parser.FundOrder
 import dev.expensetracker.parser.FundOrders
 import dev.expensetracker.parser.MonthOverview
 import dev.expensetracker.parser.PaymentMode
@@ -130,7 +129,8 @@ class TransactionRepository(private val db: AppDatabase) {
         if (messageAlreadyImported(sourceKey, ignoreRead)) return false
         BondPlatformEmails.parsePurchase(text)?.let { return ingestBondPurchase(it, text, timestamp, source, sourceKey) }
         BondPlatformEmails.parsePayout(text)?.let { return ingestBondPayout(it, text, timestamp, source, sourceKey) }
-        FundOrders.parse(text)?.let { nameFundDebit(it, timestamp); return false }
+        // Paytm Money "Order Sent to AMC": the record of the SIP; the bank's BSE debit, if any, merges into it.
+        FundOrders.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.reference, text, timestamp, source, sourceKey) }
         FundAllotments.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.orderId, text, timestamp, source, sourceKey) }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
@@ -180,19 +180,8 @@ class TransactionRepository(private val db: AppDatabase) {
     }
 
     /**
-     * A broker's order confirmation names the fund that a bank's SIP debit bought: puts that name
-     * on the earliest same-amount Investments debit of the 3 days before that isn't named yet.
-     * Several same-amount SIPs on one day get the names in the order the confirmations came.
-     */
-    private suspend fun nameFundDebit(order: FundOrder, timestamp: Long) {
-        val debit = txns.findNear(order.amountPaise, false, timestamp - 3 * DAY, timestamp + HOUR)
-            .filter { it.category == "Investments" && !it.userSet && !FundOrders.namesAFund(it.merchant) }
-            .minByOrNull { it.timestamp } ?: return
-        txns.update(debit.copy(merchant = order.fund))
-    }
-
-    /**
-     * A units-allocated email (Groww SIP or one-time purchase) is an Investments debit named after
+     * A fund platform's purchase email (Groww units allocated, Paytm Money order sent to AMC, Wint
+     * Wealth bond purchase) is an Investments debit named after
      * the fund. If the bank's debit for it is already recorded (Investments, same amount or a little
      * stamp duty more, from 5 days before to a day after), it is that payment: the debit is named
      * after the fund instead and nothing is added. Otherwise the email is the transaction, with no
@@ -204,7 +193,11 @@ class TransactionRepository(private val db: AppDatabase) {
         db.withTransaction {
             val a = FundAllotment(amountPaise, name, orderId, isSip = false)
             val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
-                .filter { it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null }
+                .filter {
+                    it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null &&
+                        // Debits named by an order email before (no match kept then) only pair with that fund's order.
+                        (!FundOrders.namesAFund(it.merchant) || it.merchant.equals(a.fund, ignoreCase = true))
+                }
                 .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
             if (debit != null) {
                 txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
@@ -244,13 +237,15 @@ class TransactionRepository(private val db: AppDatabase) {
     /** The fund or bond a bank debit bought, when a platform's purchase email was matched to it. */
     private suspend fun allottedFund(t: Txn): String? =
         if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull {
-            FundAllotments.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
+            FundAllotments.parse(it.text)?.fund ?: FundOrders.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
         }
 
-    private fun isPlatformPurchase(text: String) = FundAllotments.isAllotment(text) || BondPlatformEmails.parsePurchase(text) != null
+    private fun isPlatformPurchase(text: String) =
+        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.parsePurchase(text) != null
 
     /** Text of a platform email (fund allotment, bond purchase or payout) rather than a bank alert. */
-    private fun isPlatformEmail(text: String) = FundAllotments.isAllotment(text) || BondPlatformEmails.isBondEmail(text)
+    private fun isPlatformEmail(text: String) =
+        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.isBondEmail(text)
 
     /**
      * A bond platform purchase (Wint Wealth SIP instalment or completed order). The SIP's payment
@@ -924,7 +919,6 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val DAY = 24 * 60 * 60 * 1000L
         /** How far apart a bill-pay app's receipt and the bank's alert for that bill can be. */
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
-        private const val HOUR = 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
         private val WHITESPACE = Regex("""\s+""")
         private val TIME_IN_TEXT = Regex("""\b\d{1,2}:\d{2}:\d{2}\b""")
