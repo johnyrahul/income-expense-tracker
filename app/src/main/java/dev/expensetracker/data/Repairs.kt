@@ -363,8 +363,9 @@ suspend fun TransactionRepository.repairStatements() = db.withTransaction {
 
 /**
  * Scapia is one card per person, but its emails show different digits (virtual, physical, add-on,
- * reissued card), and each became its own card. Moves every card entry whose alerts all name such a
- * product into the bank's one card (no digits), keeping the user's ownership, name and default
+ * reissued card), and each became its own card. Moves every card entry that a Scapia alert named
+ * into the bank's one card (no digits): those digits are that card's, so the entry's other alerts
+ * (refunds, surcharge waivers, cut-short emails that don't say "Scapia") go with it, keeping the user's ownership, name and default
  * category, and remembers the digits so later alerts land there too. Entries the user marked
  * "not mine" are left alone. Returns how many entries were merged.
  */
@@ -373,7 +374,7 @@ internal suspend fun TransactionRepository.mergeSingleCardAccounts(): Int {
     for (from in accounts.getAll()) {
         if (from.kind != AccountKinds.CREDIT_CARD || from.last4.isBlank() || from.ownership == Ownership.NOT_MINE) continue
         val onIt = txns.getOn(from.id)
-        if (onIt.isEmpty() || !onIt.all { TransactionParser.namesSingleCardProduct(it.rawText) }) continue
+        if (onIt.none { TransactionParser.namesSingleCardProduct(it.rawText) }) continue
         var into = getOrCreateAccount(from.bank, "", from.kind, null)
         if (into.id == from.id) continue
         val keep = into.copy(
