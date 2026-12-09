@@ -110,7 +110,8 @@ object TransactionParser {
     private const val TITLE = """(?:(?:mrs?|ms|miss|dr|shri|smt|kum)\.?\s+)?"""
     private val DEBIT_PAYEE = listOf(
         // Scapia: "... Amount ₹150.00 Merchant Nair Store You can view ..." / "... Merchant Swiggy Not you?".
-        Regex("""\bamount\s*(?:rs\.?|inr|₹)\s*[\d,.]+\s+merchant\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_*+\- ]{1,40}?)\s*(?:\b(?:you can view|not you|rewards earned)\b|$)""", RegexOption.IGNORE_CASE),
+        // "... Merchant Dindigul Thalappakatti Seelanaikenpatti Sa02 What’s more? You can convert this spend into an EMI".
+        Regex("""\bamount\s*(?:rs\.?|inr|₹)\s*[\d,.]+\s+merchant\s*:?\s+([A-Za-z0-9][A-Za-z0-9&'.@_*+\- ]{1,60}?)\s*(?:\b(?:you can view|not you|rewards earned|what[’']?s more|you can convert|convert to emi)\b|$)""", RegexOption.IGNORE_CASE),
         // HDFC UPI email: "towards VPA *********1234@sib (ACME TRADERS) on 08-12-26": the name in brackets.
         Regex("""\btowards\s+vpa\s+\S+\s*\(([A-Za-z0-9][A-Za-z0-9&'.@_\- ]{1,40}?)\)""", RegexOption.IGNORE_CASE),
         // Axis card email: "Merchant Name: DREAMPLUG T Axis Bank Credit Card No. XX1234".
@@ -164,7 +165,7 @@ object TransactionParser {
      * or an OTP message.
      */
     private val FOOTER = Regex(
-        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\*the information above includes|always open to help you|if you did not authori[sz]e this transaction|we'?re here to support you|want to convert this (?:spend|transaction|purchase) into (?:an )?emi|\bp\.\s?s\.\s).*""",
+        """[*\s]*(?:this is a system[- ]generated (?:communication|e-?mail|message)|reach us at\s*:|this e-?mail is confidential|for clarifications?,? please (?:contact|call|email|write)|if this transaction was not (?:initiated|done|made) by you|in case you have not (?:done|made|initiated) this transaction|this is an auto-?generated (?:e-?mail|message)|the above limits are|\*the information above includes|always open to help you|if you did not authori[sz]e this transaction|we'?re here to support you|want to convert this (?:spend|transaction|purchase) into (?:an )?emi|what[’']?s more\?\s*you can convert this|you can convert this (?:spend|transaction|purchase) into (?:an )?emi|\bp\.\s?s\.\s).*""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 

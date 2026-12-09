@@ -434,6 +434,18 @@ class EmailAlertsTest {
         assertEquals(CategoryGuess("Groceries", false), Categorizer.categorize(t, text))
     }
 
+    @Test fun scapiaLongMerchantIsNotTakenFromTheEmiPromo() {
+        val text = "Your transaction was successful. Your transaction was successful! You've earned 131 rewards for your payment on " +
+            "28-11-2026 at 02:11 PM using your Scapia Federal RuPay Credit Card ending in 1234. Amount ₹2,618.00 Merchant " +
+            "Ponnusamy Biriyani Kalavasal Junction Road Sa02 What's more? You can convert this spend into an EMI in just 3 easy " +
+            "steps! Convert to EMI Not you? Head to Support on the Scapia app."
+        val t = parse(text, "scapiacards@federalbank.co.in")
+        assertEquals(TxnType.DEBIT, t.type)
+        assertEquals(2_618_00L, t.amountPaise)
+        assertEquals("Ponnusamy Biriyani Kalavasal Junction Road Sa02", t.merchant)
+        assertEquals("1234", t.accountLast4)
+    }
+
     @Test fun scapiaPaymentEmailIsACardSpend() {
         val text = "Your transaction was successful. Desktop (Light) 96 Your transaction was successful! Your payment on 07-12-2026 at 06:48 PM " +
             "using your Scapia Federal RuPay Credit Card ending in 1959 has been successfully processed. Amount ₹406.00 Merchant Swiggy " +
