@@ -73,6 +73,35 @@ class CardBillsTest {
         assertEquals(listOf(payment.id), paid.payments.map { it.txn.id })
     }
 
+    @Test fun credPaymentConfirmationPaysTheCardsBill() = runBlocking {
+        assertTrue(repo.ingestMessage("Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON on 2026-12-02. Avl Lmt: Rs.85,000.00", "alerts@hdfcbank.net", at(2), Sources.EMAIL, "email:<spend>"))
+        val statement = "Your HDFC Bank Credit Card Statement for card ending 9876. Statement date 08-12-2026. " +
+            "Total Amount Due: Rs. 1,499.00 Minimum Amount Due: Rs. 200.00 Payment Due Date: 28-12-2026"
+        assertTrue(repo.ingestStatement(statement, "Emailstatements.cards@hdfcbank.net", at(8), "email:<st>"))
+        val cred = "your credit card bill payment was successful. Test, here is your payment confirmation Your credit card payment was " +
+            "successful in 4.9 seconds HDFC Bank •••• 9876 payment details amount paid ₹1,499.00 payment date Dec 15, 2026 credited to " +
+            "card Dec 15, 2026 transaction summary Order ID: J2G4N2NVP0Q Payment Method: UPI UTR No.: FNTRRBDDHDE0S4FLAMQ9LX2LIPH63300900 " +
+            "CRED PROTECT Active"
+        assertTrue(repo.ingestMessage(cred, "CRED <protect@cred.club>", at(15), Sources.EMAIL, "email:<cred-paid>"))
+        val card = db.accountDao().getAll().single { it.kind == AccountKinds.CREDIT_CARD }
+        val payment = db.txnDao().getBySource(Sources.EMAIL).single { it.isIncome }
+        assertEquals(card.id, payment.accountId)
+        assertEquals(Categorizer.CARD_BILL, payment.category)
+        val bill = CardBillBuilder.build(db.statementDao().getAll(), repo.getCardPayments(0), db.accountDao().getAll(), LocalDate.of(2026, 12, 20)).single()
+        assertEquals(BillStatus.PAID, bill.status)
+        // The card's own payment-received alert a day later is the same payment.
+        assertFalse(
+            repo.ingestMessage(
+                "Payment received on your HDFC Bank Credit Card. We have received payment of Rs. 1,499.00 towards your credit card ending 9876 on 16-12-2026.",
+                "alerts@hdfcbank.net", at(16), Sources.EMAIL, "email:<paid>",
+            ),
+        )
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).count { it.isIncome })
+        // A repair keeps it.
+        repo.repairEmailTransactions()
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).count { it.isIncome })
+    }
+
     @Test fun credPaymentFromTheBankIsTheFallback() = runBlocking {
         val statement = "Your Scapia card bill is generated. Total due ₹ 3,210.50 Pay by 15 Jan 2027 to avoid late fees."
         assertTrue(repo.ingestStatement(statement, "no-reply@scapia.cards", at(20), "email:<scapia>"))

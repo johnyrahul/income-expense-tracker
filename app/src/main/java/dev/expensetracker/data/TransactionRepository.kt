@@ -6,6 +6,8 @@ import dev.expensetracker.parser.AccountKind
 import dev.expensetracker.parser.BondPlatformEmails
 import dev.expensetracker.parser.BrokerTopUp
 import dev.expensetracker.parser.BrokerTopUps
+import dev.expensetracker.parser.CardPaymentConfirmation
+import dev.expensetracker.parser.CardPaymentConfirmations
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
 import dev.expensetracker.parser.FundAllotment
@@ -136,6 +138,8 @@ class TransactionRepository(private val db: AppDatabase) {
         FundAllotments.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.orderId, text, timestamp, source, sourceKey) }
         // Paytm Money "Funds Added Successfully" / "Payment to Trading Account Failed".
         BrokerTopUps.parse(text)?.let { return ingestTopUp(it, text, timestamp, source, sourceKey) }
+        // CRED "your credit card bill payment was successful": the card's payment received.
+        CardPaymentConfirmations.parse(text)?.let { return ingestCardPayment(it, text, timestamp, source, sourceKey) }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -154,6 +158,13 @@ class TransactionRepository(private val db: AppDatabase) {
                 return@withTransaction false
             }
             val (category, confident) = categorize(parsed, text, account)
+            // The card's own payment-received alert for a payment a bill-payment app confirmed first.
+            if (account != null && account.kind == AccountKinds.CREDIT_CARD && parsed.type == TxnType.CREDIT) {
+                confirmedCardPayment(account.id, parsed.amountPaise, timestamp)?.let { c ->
+                    txns.addMatch(SourceMatch(sourceKey, c.id, source, text))
+                    return@withTransaction false
+                }
+            }
             // A fund purchase already recorded from its units-allocated email: the same payment.
             if (account != null && parsed.type == TxnType.DEBIT && category == MonthOverview.INVESTMENTS) {
                 allotmentPaidBy(parsed.amountPaise, timestamp, text)?.let { a ->
@@ -247,6 +258,49 @@ class TransactionRepository(private val db: AppDatabase) {
                 ?: BrokerTopUps.parse(it.text)?.name
         }
 
+    /**
+     * A bill-payment app's confirmation (CRED) that a card's bill was paid: recorded as the card's
+     * payment received (Credit Card Bill), so the Card bills screen sees the bill paid even when the
+     * card issuer sends no email of its own and the paying bank's alert is missing. If the card's
+     * own payment-received alert is already recorded (same card and amount, within 3 days), it is
+     * that payment and nothing is added.
+     */
+    private suspend fun ingestCardPayment(c: CardPaymentConfirmation, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
+        db.withTransaction {
+            val card = accounts.findAlias(c.bank, c.cardLast4, AccountKinds.CREDIT_CARD)?.let { accounts.get(it.accountId) }
+                ?: accounts.find(c.bank, c.cardLast4, AccountKinds.CREDIT_CARD)
+                ?: getOrCreateAccount(c.bank, c.cardLast4, AccountKinds.CREDIT_CARD, null)
+            if (card.ownership == Ownership.NOT_MINE) return@withTransaction false
+            val same = txns.findNear(c.amountPaise, true, timestamp - CARD_PAYMENT_WINDOW, timestamp + CARD_PAYMENT_WINDOW)
+                .firstOrNull { it.accountId == card.id && it.sourceKey != sourceKey }
+            if (same != null) {
+                txns.addMatch(SourceMatch(sourceKey, same.id, source, text))
+                return@withTransaction false
+            }
+            val id = txns.insert(
+                Txn(
+                    amountPaise = c.amountPaise,
+                    isIncome = true,
+                    timestamp = timestamp,
+                    merchant = "Card bill paid via CRED",
+                    category = Categorizer.CARD_BILL,
+                    needsReview = false,
+                    accountId = card.id,
+                    mode = PaymentMode.UPI.name,
+                    source = source,
+                    sourceKey = sourceKey,
+                    reference = c.reference.orEmpty(),
+                    rawText = text,
+                ),
+            )
+            id > 0
+        }
+
+    /** A card payment recorded from a bill-payment app's confirmation, of [amountPaise] to card [accountId], near [timestamp]. */
+    private suspend fun confirmedCardPayment(accountId: Long, amountPaise: Long, timestamp: Long): Txn? =
+        txns.findNear(amountPaise, true, timestamp - CARD_PAYMENT_WINDOW, timestamp + CARD_PAYMENT_WINDOW)
+            .firstOrNull { it.accountId == accountId && CardPaymentConfirmations.parse(it.rawText) != null }
+
     /** The broker top-up email this debit was matched with, if any. */
     private suspend fun topUpOf(t: Txn): BrokerTopUp? =
         if (t.isIncome) null else BrokerTopUps.parse(t.rawText) ?: txns.getMatchesFor(t.id).firstNotNullOfOrNull { BrokerTopUps.parse(it.text) }
@@ -302,7 +356,7 @@ class TransactionRepository(private val db: AppDatabase) {
     /** Text of a platform email (fund allotment, bond purchase or payout) rather than a bank alert. */
     private fun isPlatformEmail(text: String) =
         FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.isBondEmail(text) ||
-            BrokerTopUps.parse(text) != null
+            BrokerTopUps.parse(text) != null || CardPaymentConfirmations.parse(text) != null
 
     /**
      * A bond platform purchase (Wint Wealth SIP instalment or completed order). The SIP's payment
@@ -990,6 +1044,8 @@ class TransactionRepository(private val db: AppDatabase) {
         private const val SHORT_EMAIL_TEXT = 200
 
         private const val DAY = 24 * 60 * 60 * 1000L
+        /** How far apart a bill-payment app's confirmation and the card's own payment-received alert can be. */
+        private const val CARD_PAYMENT_WINDOW = 3 * DAY
         /** How far apart a bill-pay app's receipt and the bank's alert for that bill can be. */
         private const val RECEIPT_WINDOW = 2 * 60 * 60 * 1000L
         private val RECHECKED_CATEGORIES = setOf(Categorizer.CARD_BILL, Categorizer.SELF_TRANSFER, "Investments")
