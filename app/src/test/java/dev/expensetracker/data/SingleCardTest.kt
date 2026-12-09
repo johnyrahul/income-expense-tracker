@@ -68,6 +68,13 @@ class SingleCardTest {
             )
         }
         repo.setCategory(txns.getBySourceKey("email:<old-0811>")!!.id, "Groceries", rememberForMerchant = false)
+        // A refund notice on the same digits that doesn't say "Scapia" goes with its card.
+        val on0811 = accounts.find("Federal", "0811", AccountKinds.CREDIT_CARD)!!.id
+        txns.insert(
+            Txn(amountPaise = 120_00, isIncome = true, timestamp = at(5), merchant = "Swiggy", category = "Refund",
+                needsReview = false, accountId = on0811, mode = "CARD", source = Sources.EMAIL, sourceKey = "email:<refund>",
+                rawText = "Refund of ₹120.00 credited to your Federal Bank Credit Card ending 0811."),
+        )
 
         assertEquals(2, repo.mergeSingleCardAccounts())
 
