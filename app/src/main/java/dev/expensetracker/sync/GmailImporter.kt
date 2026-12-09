@@ -453,8 +453,8 @@ class GmailImporter(
         private const val EMAIL_RESCAN_VERSION = 6
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
-        /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders). */
-        private const val PLATFORM_SCAN_VERSION = 2
+        /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders, 3: Paytm Money top-ups). */
+        private const val PLATFORM_SCAN_VERSION = 3
         /** Investment platforms whose emails record purchases and payouts (matched anywhere in From). */
         private val PLATFORM_SENDERS = listOf("wintwealth", "paytmmoney")
         private val syncLock = Mutex()
@@ -482,6 +482,8 @@ class GmailImporter(
             "order sent to amc", "investment successful", "investments are successful",
             // Fund platforms' purchase confirmations (Groww "SIP: Units allocated"), recorded as investments.
             "units allocated",
+            // Brokers' trading account top-ups (Paytm Money "Funds Added Successfully").
+            "funds added",
         )
 
         /** Parts of bank and card issuer sender addresses (matched anywhere in From). */

@@ -55,7 +55,7 @@ class ExpenseTrackerApp : Application() {
 
     companion object {
         /** Bump to re-run [TransactionRepository.repairEmailTransactions] once after parser fixes. */
-        const val EMAIL_REPAIR_VERSION = 5
+        const val EMAIL_REPAIR_VERSION = 6
         /** Bump to merge Gmail transactions stored twice once more, after matching improves. */
         const val DUPLICATE_REPAIR_VERSION = 1
         /** Bump to re-read stored card statements once after statement parser fixes. */

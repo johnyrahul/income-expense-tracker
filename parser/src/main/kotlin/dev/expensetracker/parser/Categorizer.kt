@@ -55,6 +55,8 @@ object Categorizer {
         "Education" to listOf("school", "college", "university", "udemy", "coursera", "byju", "unacademy", "tuition"),
         "EMI & Loans" to listOf("emi", "loan", "bajaj fin", "nach", "ach d"),
         "Investments" to listOf("zerodha", "groww", "upstox", "mutual fund", "nps", "kuvera", "indmoney", "smallcase", "ppf", "angel one", "iccl", "nse clearing", "bse",
+            // Money added to a broker's trading account (bought stocks or ETFs with it).
+            "paytm money", "5paisa", "kotak securities", "icici securities", "hdfc securities", "motilal oswal",
             // LIC policies are savings plans, so the premium is an investment (user's choice, 2026-12-08).
             "lic of india", "life insurance corporation"),
         "Insurance" to listOf("insurance", "policybazaar", "hdfc life", "icici pru", "star health", "acko"),
@@ -72,7 +74,7 @@ object Categorizer {
         ),
         "Interest" to listOf("interest", "int.pd", "int pd", "int cr"),
         MonthOverview.DIVIDEND to listOf("dividend", "div pay", "divpay"),
-        "Investments" to listOf("redemption", "zerodha", "groww", "mutual fund"),
+        "Investments" to listOf("redemption", "zerodha", "groww", "mutual fund", "paytm money"),
     )
 
     fun categorize(txn: ParsedTransaction, rawText: String): CategoryGuess {

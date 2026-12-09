@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import dev.expensetracker.parser.AccountKind
 import dev.expensetracker.parser.BondPlatformEmails
+import dev.expensetracker.parser.BrokerTopUp
+import dev.expensetracker.parser.BrokerTopUps
 import dev.expensetracker.parser.Categorizer
 import dev.expensetracker.parser.CsvRecord
 import dev.expensetracker.parser.FundAllotment
@@ -132,6 +134,8 @@ class TransactionRepository(private val db: AppDatabase) {
         // Paytm Money "Order Sent to AMC": the record of the SIP; the bank's BSE debit, if any, merges into it.
         FundOrders.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.reference, text, timestamp, source, sourceKey) }
         FundAllotments.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.orderId, text, timestamp, source, sourceKey) }
+        // Paytm Money "Funds Added Successfully" / "Payment to Trading Account Failed".
+        BrokerTopUps.parse(text)?.let { return ingestTopUp(it, text, timestamp, source, sourceKey) }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -152,7 +156,7 @@ class TransactionRepository(private val db: AppDatabase) {
             val (category, confident) = categorize(parsed, text, account)
             // A fund purchase already recorded from its units-allocated email: the same payment.
             if (account != null && parsed.type == TxnType.DEBIT && category == MonthOverview.INVESTMENTS) {
-                allotmentPaidBy(parsed.amountPaise, timestamp)?.let { a ->
+                allotmentPaidBy(parsed.amountPaise, timestamp, text)?.let { a ->
                     txns.addMatch(SourceMatch(sourceKey, a.id, source, text))
                     txns.update(a.copy(accountId = account.id, mode = parsed.mode.name))
                     return@withTransaction false
@@ -229,23 +233,76 @@ class TransactionRepository(private val db: AppDatabase) {
      * a bank debit of [amountPaise] at [timestamp] paid for (allotted from a day before the debit
      * to 5 days after it).
      */
-    private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long): Txn? =
+    private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long, text: String): Txn? =
         txns.findDebitsBetween(FundAllotments.minAllotmentFor(amountPaise), amountPaise, timestamp - DAY, timestamp + 5 * DAY)
             .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && isPlatformPurchase(it.rawText) }
+            // A broker top-up is paid only by a payment to that broker, of the same amount.
+            .filter { BrokerTopUps.parse(it.rawText)?.let { t -> t.amountPaise == amountPaise && BrokerTopUps.paysBroker(text) } ?: true }
             .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
 
     /** The fund or bond a bank debit bought, when a platform's purchase email was matched to it. */
     private suspend fun allottedFund(t: Txn): String? =
         if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull {
             FundAllotments.parse(it.text)?.fund ?: FundOrders.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
+                ?: BrokerTopUps.parse(it.text)?.name
+        }
+
+    /** The broker top-up email this debit was matched with, if any. */
+    private suspend fun topUpOf(t: Txn): BrokerTopUp? =
+        if (t.isIncome) null else BrokerTopUps.parse(t.rawText) ?: txns.getMatchesFor(t.id).firstNotNullOfOrNull { BrokerTopUps.parse(it.text) }
+
+    /**
+     * A broker's top-up email (Paytm Money funds added, or failed). A successful one is money put
+     * into stocks or ETFs: an Investments debit. A failed one means the bank debit, if any, comes
+     * back: own money moving (Self Transfer), not spending. If the bank's UPI debit to the broker
+     * (same amount, within a day) is already recorded, it is that payment: the debit is renamed
+     * and recategorized unless the user set them, and nothing is added. Otherwise the email is
+     * recorded without an account until the bank alert arrives (see [allotmentPaidBy]).
+     */
+    private suspend fun ingestTopUp(t: BrokerTopUp, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
+        db.withTransaction {
+            val category = if (t.failed) Categorizer.SELF_TRANSFER else MonthOverview.INVESTMENTS
+            val debit = txns.findDebitsBetween(t.amountPaise, t.amountPaise, timestamp - DAY, timestamp + DAY)
+                .filter {
+                    it.sourceKey != sourceKey && it.accountId != null && BrokerTopUps.paysBroker("${it.merchant} ${it.rawText}") &&
+                        allottedFund(it) == null
+                }
+                .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
+            if (debit != null) {
+                txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
+                var updated = debit
+                if (!debit.merchantSet) updated = updated.copy(merchant = t.name)
+                if (!debit.userSet) updated = updated.copy(category = category, needsReview = false)
+                if (updated != debit) txns.update(updated)
+                return@withTransaction false
+            }
+            val id = txns.insert(
+                Txn(
+                    amountPaise = t.amountPaise,
+                    isIncome = false,
+                    timestamp = timestamp,
+                    merchant = t.name,
+                    category = category,
+                    needsReview = false,
+                    accountId = null,
+                    mode = PaymentMode.UPI.name,
+                    source = source,
+                    sourceKey = sourceKey,
+                    reference = t.reference.orEmpty(),
+                    rawText = text,
+                ),
+            )
+            id > 0
         }
 
     private fun isPlatformPurchase(text: String) =
-        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.parsePurchase(text) != null
+        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.parsePurchase(text) != null ||
+            BrokerTopUps.parse(text) != null
 
     /** Text of a platform email (fund allotment, bond purchase or payout) rather than a bank alert. */
     private fun isPlatformEmail(text: String) =
-        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.isBondEmail(text)
+        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.isBondEmail(text) ||
+            BrokerTopUps.parse(text) != null
 
     /**
      * A bond platform purchase (Wint Wealth SIP instalment or completed order). The SIP's payment
