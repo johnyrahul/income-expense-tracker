@@ -26,6 +26,7 @@ object GoldenSnapshot {
         appendLine("topUp=${BrokerTopUps.parse(text)} paysBroker=${BrokerTopUps.paysBroker(text)}")
         appendLine("cardPayment=${CardPaymentConfirmations.parse(text)}")
         appendLine("notACardBill=${StatementParser.isNotACardBill(text)} platform=${InvestmentPlatforms.of(text)}")
+        appendLine("platformEmail=${PlatformEmails.recognize(text)} purchase=${PlatformEmails.isPurchase(text)} name=${PlatformEmails.purchasedName(text)} orderId=${PlatformEmails.fundOrderId(text)}")
         appendLine("stripped=${TransactionParser.stripBoilerplate(text)}")
     }
 

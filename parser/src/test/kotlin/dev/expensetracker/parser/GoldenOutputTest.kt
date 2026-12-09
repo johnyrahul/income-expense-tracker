@@ -1,6 +1,7 @@
 package dev.expensetracker.parser
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -19,6 +20,14 @@ class GoldenOutputTest {
         val actual = GoldenSnapshot.render(GoldenSnapshot.split(resource("corpus.txt").readText()))
         if (System.getProperty("golden.update") == "true") resource("expected.txt").writeText(actual)
         assertEquals(resource("expected.txt").readText(), actual)
+    }
+
+    /** At most one platform template reads any message, so the order they're tried in doesn't matter. */
+    @Test fun platformTemplatesDontOverlap() {
+        val corpora = listOfNotNull(resource("corpus.txt"), System.getProperty("golden.corpus")?.let { File(it) })
+        for (m in corpora.flatMap { GoldenSnapshot.split(it.readText()) }) {
+            assertTrue(m, PlatformEmails.matchCount(m) <= 1)
+        }
     }
 
     @Test fun privateCorpus() {

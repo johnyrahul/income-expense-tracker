@@ -15,6 +15,8 @@ import dev.expensetracker.parser.FundAllotments
 import dev.expensetracker.parser.FundOrders
 import dev.expensetracker.parser.MonthOverview
 import dev.expensetracker.parser.PaymentMode
+import dev.expensetracker.parser.PlatformEmail
+import dev.expensetracker.parser.PlatformEmails
 import dev.expensetracker.parser.StatementParser
 import kotlinx.coroutines.flow.Flow
 import dev.expensetracker.parser.ParsedTransaction
@@ -135,15 +137,19 @@ class TransactionRepository(
         text: String, sender: String?, timestamp: Long, source: String, sourceKey: String, ignoreRead: Boolean = false,
     ): Boolean {
         if (messageAlreadyImported(sourceKey, ignoreRead)) return false
-        BondPlatformEmails.parsePurchase(text)?.let { return ingestBondPurchase(it, text, timestamp, source, sourceKey) }
-        BondPlatformEmails.parsePayout(text)?.let { return ingestBondPayout(it, text, timestamp, source, sourceKey) }
-        // Paytm Money "Order Sent to AMC": the record of the SIP; the bank's BSE debit, if any, merges into it.
-        FundOrders.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.reference, text, timestamp, source, sourceKey) }
-        FundAllotments.parse(text)?.let { return ingestPlatformPurchase(it.amountPaise, it.fund, it.orderId, text, timestamp, source, sourceKey) }
-        // Paytm Money "Funds Added Successfully" / "Payment to Trading Account Failed".
-        BrokerTopUps.parse(text)?.let { return ingestTopUp(it, text, timestamp, source, sourceKey) }
-        // CRED "your credit card bill payment was successful": the card's payment received.
-        CardPaymentConfirmations.parse(text)?.let { return ingestCardPayment(it, text, timestamp, source, sourceKey) }
+        // Investment platforms' and bill-payment apps' own emails are records of their own.
+        when (val e = PlatformEmails.recognize(text)) {
+            is PlatformEmail.BondPurchase -> return ingestBondPurchase(e.purchase, text, timestamp, source, sourceKey)
+            is PlatformEmail.BondPayout -> return ingestBondPayout(e.payout, text, timestamp, source, sourceKey)
+            // Paytm Money "Order Sent to AMC": the record of the SIP; the bank's BSE debit, if any, merges into it.
+            is PlatformEmail.FundOrderEmail -> return ingestPlatformPurchase(e.order.amountPaise, e.order.fund, e.order.reference, text, timestamp, source, sourceKey)
+            is PlatformEmail.Allotment -> return ingestPlatformPurchase(e.allotment.amountPaise, e.allotment.fund, e.allotment.orderId, text, timestamp, source, sourceKey)
+            // Paytm Money "Funds Added Successfully" / "Payment to Trading Account Failed".
+            is PlatformEmail.TopUp -> return ingestTopUp(e.topUp, text, timestamp, source, sourceKey)
+            // CRED "your credit card bill payment was successful": the card's payment received.
+            is PlatformEmail.CardPayment -> return ingestCardPayment(e.payment, text, timestamp, source, sourceKey)
+            null -> Unit
+        }
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
@@ -266,10 +272,7 @@ class TransactionRepository(
 
     /** The fund or bond a bank debit bought, when a platform's purchase email was matched to it. */
     private suspend fun allottedFund(t: Txn): String? =
-        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull {
-            FundAllotments.parse(it.text)?.fund ?: FundOrders.parse(it.text)?.fund ?: BondPlatformEmails.parsePurchase(it.text)?.product
-                ?: BrokerTopUps.parse(it.text)?.name
-        }
+        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull { PlatformEmails.purchasedName(it.text) }
 
     /**
      * A bill-payment app's confirmation (CRED) that a card's bill was paid: recorded as the card's
@@ -330,8 +333,7 @@ class TransactionRepository(
             ?.filter { it.length >= 3 && it !in GENERIC_GREETEES }?.toSet().orEmpty()
 
     /** Order ids (fund order Transaction ID, allotment order id) in a platform email's text. */
-    private fun orderIdIn(text: String): String? =
-        FundOrders.parse(text)?.reference ?: FundAllotments.parse(text)?.orderId
+    private fun orderIdIn(text: String): String? = PlatformEmails.fundOrderId(text)
 
     /** The transaction that already records platform order [orderId] (its own email, or one matched to it). */
     private suspend fun orderRecordedBy(orderId: String, amountPaise: Long, timestamp: Long): Txn? =
@@ -555,9 +557,9 @@ class TransactionRepository(
                 .filter { isPlatformPurchase(it.text) && mayBeSameHolder(t.rawText, it.text) }
                 .sortedWith(compareByDescending<SourceMatch> { FundOrders.isOrderSent(it.text) }.thenBy { it.sourceKey })
                 .firstOrNull() ?: continue
-            val name = FundOrders.parse(m.text)?.fund ?: FundAllotments.parse(m.text)?.fund
-                ?: BondPlatformEmails.parsePurchase(m.text)?.product ?: BrokerTopUps.parse(m.text)?.name ?: continue
-            val reference = orderIdIn(m.text) ?: BondPlatformEmails.parsePurchase(m.text)?.orderId ?: BrokerTopUps.parse(m.text)?.reference
+            val email = PlatformEmails.recognize(m.text)?.takeIf { it.isPurchase } ?: continue
+            val name = email.name
+            val reference = email.reference
             // The platform email's own date isn't stored with a match: the row keeps the debit's.
             promotePlatformEmail(t, m.sourceKey, m.source, m.text, t.timestamp, name, reference)
             fixed++
@@ -565,14 +567,10 @@ class TransactionRepository(
         fixed
     }
 
-    private fun isPlatformPurchase(text: String) =
-        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.parsePurchase(text) != null ||
-            BrokerTopUps.parse(text) != null
+    private fun isPlatformPurchase(text: String) = PlatformEmails.isPurchase(text)
 
     /** Text of a platform email (fund allotment, bond purchase or payout) rather than a bank alert. */
-    private fun isPlatformEmail(text: String) =
-        FundAllotments.isAllotment(text) || FundOrders.parse(text) != null || BondPlatformEmails.isBondEmail(text) ||
-            BrokerTopUps.parse(text) != null || CardPaymentConfirmations.parse(text) != null
+    private fun isPlatformEmail(text: String) = PlatformEmails.isPlatformEmail(text)
 
     /**
      * A bond platform purchase (Wint Wealth SIP instalment or completed order). The SIP's payment
