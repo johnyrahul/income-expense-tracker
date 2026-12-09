@@ -251,6 +251,8 @@ class AccountDetectionTest {
 
     @Test fun mandateSetupAndDishonourAreIgnored() {
         assertNull(TransactionParser.parse("UPI mandate set up for Google for INR 89.00 on your A/c XX1648. - Axis Bank", "AX-AXISBK-S"))
+        // A debenture issuer's notice of interest sent to the bank; the bank's own alert is the record.
+        assertNull(TransactionParser.parse("Muthoot Mcred Limited - Intimation of Electronic credit. Dear Debenture holder, Subject: Intimation of Electronic credit We are pleased to inform you that Interest in respect of debentures has been forwarded to your bank for crediting your account through NACH. 5. Bank Name State Bank of India 6. Account No. XXXXXXXXXXXX4555 12. Gross Interest Rs.79.00 13. Tax# Rs.0.00 14. Net Interest Rs.79.00 15. Date of Credit 09/11/2026", "ncd@muthoottu.com"))
         assertNull(TransactionParser.parse("Your NACH premium of Rs.13367.00 for policy 123456789 is dishonoured by your Bank. -LIC", "JD-LICIND-S"))
     }
 
