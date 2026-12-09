@@ -102,6 +102,30 @@ class CardBillsTest {
         assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).count { it.isIncome })
     }
 
+    @Test fun credConfirmationQuotingTheBillIsAPaymentNotAStatement() = runBlocking {
+        assertTrue(repo.ingestMessage("Rs.1,499.00 spent on HDFC Bank Card x9876 at AMAZON on 2026-12-02. Avl Lmt: Rs.85,000.00", "alerts@hdfcbank.net", at(2), Sources.EMAIL, "email:<spend>"))
+        val statement = "Your HDFC Bank Credit Card Statement for card ending 9876. Statement date 08-12-2026. " +
+            "Total Amount Due: Rs. 1,499.00 Minimum Amount Due: Rs. 200.00 Payment Due Date: 28-12-2026"
+        assertTrue(repo.ingestStatement(statement, "Emailstatements.cards@hdfcbank.net", at(8), "email:<st>"))
+        // CRED's confirmation also quotes the latest statement.
+        val cred = "your credit card bill payment was successful. Test, here is your payment confirmation Your credit card payment was " +
+            "successful in 5.8 seconds HDFC Bank •••• 9876 payment details amount paid ₹1,499.00 payment date Dec 15, 2026 credited to " +
+            "card Dec 15, 2026 transaction summary Order ID: D6GQ3JD95V5 Payment Method: UPI UTR No.: 6N8EHDAEPRG9TSMPZ1ZJAXHCQ1E63250148 " +
+            "CRED PROTECT Active Your card is protected with CRED for timely reminders and hidden charge detection. latest statement " +
+            "detected bill amount 8th December, 2026 1,499.00 CRED protect scanned your latest statement for this card."
+        // As the Gmail sync does: a statement first, else a transaction.
+        assertFalse(repo.ingestStatement(cred, "CRED <protect@cred.club>", at(15), "email:<cred-paid>"))
+        assertTrue(repo.ingestMessage(cred, "CRED <protect@cred.club>", at(15), Sources.EMAIL, "email:<cred-paid>"))
+        assertEquals(1, db.statementDao().getAll().size)
+        val bill = CardBillBuilder.build(db.statementDao().getAll(), repo.getCardPayments(0), db.accountDao().getAll(), LocalDate.of(2026, 12, 20)).single()
+        assertEquals(BillStatus.PAID, bill.status)
+        // One stored as a statement by the last build is dropped by the statement repair.
+        db.statementDao().insert(CardStatement(sourceKey = "email:<cred-old>", accountId = null, bank = "HDFC", last4 = "9876",
+            statementDate = LocalDate.of(2026, 12, 8).toEpochDay(), dueDate = null, totalDuePaise = 1_499_00L, rawText = cred.replace("D6GQ3JD95V5", "X1")))
+        repo.repairStatements()
+        assertEquals(1, db.statementDao().getAll().size)
+    }
+
     @Test fun credPaymentFromTheBankIsTheFallback() = runBlocking {
         val statement = "Your Scapia card bill is generated. Total due ₹ 3,210.50 Pay by 15 Jan 2027 to avoid late fees."
         assertTrue(repo.ingestStatement(statement, "no-reply@scapia.cards", at(20), "email:<scapia>"))
