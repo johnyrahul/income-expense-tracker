@@ -163,7 +163,6 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onAdd = { nav.navigate("add") },
                 onReview = { nav.navigate("review") },
                 onSettings = { nav.navigate("settings") },
-                onAccounts = { nav.navigate("accounts") },
                 onCardBills = { nav.navigate("cardBills") },
             )
         }
