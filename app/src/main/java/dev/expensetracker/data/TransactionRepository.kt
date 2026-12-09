@@ -624,57 +624,6 @@ class TransactionRepository(
         }
 
     /**
-     * A units-allocated email (Groww SIP or one-time purchase) is an Investments debit named after
-     * the fund. If the bank's debit for it is already recorded (Investments, same amount or a little
-     * stamp duty more, from 5 days before to a day after), it is that payment: the debit is named
-     * after the fund instead and nothing is added. Otherwise the email is the transaction, with no
-     * account until a bank alert for it arrives (see [allotmentPaidBy]).
-     */
-    private suspend fun ingestAllotment(a: FundAllotment, text: String, timestamp: Long, source: String, sourceKey: String): Boolean =
-        db.withTransaction {
-            val debit = txns.findDebitsBetween(a.amountPaise, FundAllotments.maxDebitFor(a.amountPaise), timestamp - 5 * DAY, timestamp + DAY)
-                .filter { it.sourceKey != sourceKey && it.accountId != null && it.category == MonthOverview.INVESTMENTS && allottedFund(it) == null }
-                .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
-            if (debit != null) {
-                txns.addMatch(SourceMatch(sourceKey, debit.id, source, text))
-                if (!debit.merchantSet) txns.update(debit.copy(merchant = a.fund))
-                return@withTransaction false
-            }
-            val category = Categorizer.merchantKey(a.fund)?.let { rules.get(it)?.category } ?: MonthOverview.INVESTMENTS
-            val id = txns.insert(
-                Txn(
-                    amountPaise = a.amountPaise,
-                    isIncome = false,
-                    timestamp = timestamp,
-                    merchant = a.fund,
-                    category = category,
-                    needsReview = false,
-                    accountId = null,
-                    mode = PaymentMode.OTHER.name,
-                    source = source,
-                    sourceKey = sourceKey,
-                    reference = a.orderId.orEmpty(),
-                    rawText = text,
-                ),
-            )
-            id > 0
-        }
-
-    /**
-     * The fund purchase recorded from a units-allocated email, still without a bank account, that
-     * a bank debit of [amountPaise] at [timestamp] paid for (allotted from a day before the debit
-     * to 5 days after it).
-     */
-    private suspend fun allotmentPaidBy(amountPaise: Long, timestamp: Long): Txn? =
-        txns.findDebitsBetween(FundAllotments.minAllotmentFor(amountPaise), amountPaise, timestamp - DAY, timestamp + 5 * DAY)
-            .filter { it.accountId == null && it.source == Sources.EMAIL && FundAllotments.paidBy(it.amountPaise, amountPaise) && FundAllotments.isAllotment(it.rawText) }
-            .minByOrNull { kotlin.math.abs(it.timestamp - timestamp) }
-
-    /** The fund a bank debit bought, when a units-allocated email was matched to it. */
-    private suspend fun allottedFund(t: Txn): String? =
-        if (t.isIncome) null else txns.getMatchesFor(t.id).firstNotNullOfOrNull { FundAllotments.parse(it.text)?.fund }
-
-    /**
      * Money moved between the user's own accounts is a transfer, not income or spending: marks the
      * debit and the matching credit (same amount, another of the user's accounts) as Self Transfer.
      * Deposits into a savings account match within 3 days; other transfers must be bank transfers
