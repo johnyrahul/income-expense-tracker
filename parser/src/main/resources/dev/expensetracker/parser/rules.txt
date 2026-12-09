@@ -183,9 +183,12 @@ verification code
 \birregular by\b|\bpenal charges\b|\bloan account no\b
 # An insurer's premium receipt; the payment itself comes as a bank or card alert.
 \bpayment received from customer\b|\bthank you for making the premium payment\b
-# A debenture issuer's notice that interest was sent to the bank (Muthoot Mcred "Intimation of
-# Electronic credit"): the money itself arrives as the bank's own credit alert (user's call, 2026-12-09).
-\bintimation of electronic credit\b|\binterest in respect of debentures\b
+# Debenture / NCD / bond issuers' and registrars' notices that interest or a redemption was paid
+# (Muthoot Mcred "Intimation of Electronic credit", Purple Finance "Interest Intimation"): only notices;
+# the money itself arrives as the bank's own credit alert (user's call, 2026-12-09). Bond platforms'
+# own payout emails (Wint Wealth) are read before these rules, so they still count.
+\bintimation of (electronic )?credit\b|\binterest intimation\b|\bredemption credit\b|\binterest in respect of debentures\b
+\bdebenture ?holders?\b|\bbond ?holders?\b|\bnon-?convertible debentures?\b.{0,80}\b(credited|paid|payment|forwarded)\b
 
 # ---------------------------------------------------------------------------------------------------
 # Which Gmail emails are downloaded at all. An email is read when its subject has one of these words,
