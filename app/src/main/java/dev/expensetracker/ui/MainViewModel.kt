@@ -172,8 +172,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val accountFilter: StateFlow<Long?> = _accountFilter.asStateFlow()
 
     val accounts: StateFlow<List<Account>> = repo.allAccounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val reviewCount: StateFlow<Int> = repo.needsReviewCount.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-    val needsReview: StateFlow<List<TxnWithAccount>> = repo.needsReview.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val summary: StateFlow<MonthSummary> = combine(
         _month.flatMapLatest { m -> repo.month(m) },
@@ -244,7 +242,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
 
-    /** The Transactions tab's list: this month's (or, for Needs review, every month's) filtered rows. */
+    /** The review queue for the selected month (and account filter), newest first. Earlier months stay out. */
+    val needsReview: StateFlow<List<TxnWithAccount>> = overview
+        .map { o -> o.transactions.filter { it.txn.needsReview }.sortedByDescending { it.txn.timestamp } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val reviewCount: StateFlow<Int> = needsReview
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** The Transactions tab's list: the selected month's filtered rows. */
     val transactions: StateFlow<TxnListView> = combine(
         combine(overview, needsReview) { o, review -> o to review },
         _txnFilter,
@@ -257,8 +263,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TxnFilter.SPENT -> o.list(OverviewList.SPENT)
             TxnFilter.INVESTED -> o.list(OverviewList.INVESTED)
             TxnFilter.TRANSFERS -> o.list(OverviewList.MOVED) + o.list(OverviewList.CARD_BILLS)
-            // The review queue spans every month, like the banner's count.
-            TxnFilter.REVIEW -> review.filter { it.account?.ownership != Ownership.NOT_MINE }
+            // Only the selected month's items, like the banner's count.
+            TxnFilter.REVIEW -> review
         }
         val q = query.trim()
         val items = base
