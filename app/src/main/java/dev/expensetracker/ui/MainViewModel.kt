@@ -208,21 +208,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _month.flatMapLatest { m -> repo.months(m.minusMonths(6), m.plusMonths(1)) },
         _month,
         _accountFilter,
-    ) { list, m, accountId ->
+        repo.allAccounts,
+    ) { list, m, accountId, allAccounts ->
         val zone = java.time.ZoneId.systemDefault()
-        val own = list.filter { it.account?.ownership != Ownership.NOT_MINE }
-            .filter { accountId == null || it.txn.accountId == accountId }
-        val entries = own.associate { it.txn.id to it.toEntry() }
+        val savings = allAccounts.filter { it.isSavings && it.ownership != Ownership.NOT_MINE }
+        val allOwn = list.filter { it.account?.ownership != Ownership.NOT_MINE }
+        val own = allOwn.filter { accountId == null || it.txn.accountId == accountId }
+        val allEntries = allOwn.associate { it.txn.id to it.toEntry(savings) }
+        val entries = own.associate { it.txn.id to allEntries.getValue(it.txn.id) }
         fun monthOf(t: TxnWithAccount) = YearMonth.from(t.txn.timestamp.toLocalDate())
         val current = own.filter { monthOf(it) == m }
         val currentEntries = current.map { entries.getValue(it.txn.id) }
         val previousEntries = own.filter { monthOf(it) == m.minusMonths(1) }.map { entries.getValue(it.txn.id) }
-        val buckets = MonthOverview.buckets(currentEntries)
-        val totals = MonthOverview.totals(currentEntries, buckets)
-        val before = MonthOverview.totals(
-            MonthOverview.comparisonWindow(previousEntries, m, java.time.LocalDate.now(zone), zone),
-        )
         val history = entries.values.toList()
+        // Payments into savings accounts (e.g. Sukanya) are investments even when the deposit
+        // alert never came: learned from the months where both alerts did (from every account,
+        // since the deposit lands in another account than the one the payment left).
+        val savingsPayees = MonthOverview.savingsPayees(allEntries.values.toList(), zone)
+        val buckets = MonthOverview.buckets(currentEntries, savingsPayees)
+        val totals = MonthOverview.totals(currentEntries, buckets)
+        val previousWindow = MonthOverview.comparisonWindow(previousEntries, m, java.time.LocalDate.now(zone), zone)
+        val before = MonthOverview.totals(previousWindow, MonthOverview.buckets(previousWindow, savingsPayees))
         val salaryIds = MonthOverview.salaryIds(history, zone)
         val salaryPending = m == YearMonth.now() && salaryIds.isNotEmpty() && current.none { it.txn.id in salaryIds }
         val salaryDay = if (salaryPending) {
@@ -288,7 +294,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .any { it.contains(q, ignoreCase = true) }
     }
 
-    private fun TxnWithAccount.toEntry() = OverviewEntry(
+    private fun TxnWithAccount.toEntry(savings: List<Account>) = OverviewEntry(
         id = txn.id,
         amountPaise = txn.amountPaise,
         isIncome = txn.isIncome,
@@ -297,6 +303,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         merchant = txn.merchant,
         intoSavings = account?.isSavings == true,
         userSet = txn.userSet,
+        toSavings = !txn.isIncome && account?.isSavings != true &&
+            savings.any { it.id != txn.accountId && MonthOverview.namesAccount(txn.rawText, it.last4) },
     )
 
     // ---- Credit card bills ----

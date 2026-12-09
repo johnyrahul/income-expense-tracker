@@ -17,6 +17,8 @@ data class OverviewEntry(
     val intoSavings: Boolean = false,
     /** The user chose this transaction's category themselves. */
     val userSet: Boolean = false,
+    /** A payment out whose alert names a savings account's number (e.g. "to NORA R Ac X0398"). */
+    val toSavings: Boolean = false,
 )
 
 /** Which overview card a transaction counts towards. */
@@ -83,7 +85,7 @@ object MonthOverview {
      * the debit that paid for it is already counted as an Investments spend (same amount within
      * 3 days), so the same money isn't counted twice.
      */
-    fun buckets(entries: List<OverviewEntry>): Map<Long, Bucket> {
+    fun buckets(entries: List<OverviewEntry>, savingsPayees: Set<String> = emptySet()): Map<Long, Bucket> {
         val investmentDebits = entries.filter { !it.isIncome && it.category == INVESTMENTS }
         // The payment out that funded a savings deposit (same amount, within 3 days), when it's
         // only marked as a transfer or unknown: the user's own money moving, not spending. Any
@@ -96,8 +98,61 @@ object MonthOverview {
                     it.amountPaise == d.amountPaise && kotlin.math.abs(it.timestamp - d.timestamp) <= 3 * DAY
             }.minByOrNull { kotlin.math.abs(it.timestamp - d.timestamp) }?.let { funding += it.id }
         }
-        return entries.associate { e -> e.id to if (e.id in funding) Bucket.MOVED else bucketOf(e, investmentDebits) }
+        return entries.associate { e ->
+            e.id to when {
+                e.id in funding -> Bucket.MOVED
+                // A payment into a savings account whose deposit alert never came (banks don't
+                // always send one): the payment itself is the investment.
+                paysIntoSavings(e, savingsPayees) -> Bucket.INVESTED
+                else -> bucketOf(e, investmentDebits)
+            }
+        }
     }
+
+    private fun paysIntoSavings(e: OverviewEntry, savingsPayees: Set<String>): Boolean =
+        !e.isIncome && e.category in FUNDING_CATEGORIES &&
+            (e.toSavings || payeeKey(e.merchant).let { it.isNotEmpty() && it in savingsPayees })
+
+    /**
+     * Payees the user pays into savings accounts (e.g. "NORARAHUL", the name an SBI debit alert
+     * gives for a daughter's Sukanya account), learned from [history]: payments out that funded
+     * a savings deposit (same amount, within 3 days) in at least 2 different months, so one
+     * same-amount coincidence isn't learned. Payments that name a savings account's number count too.
+     */
+    fun savingsPayees(history: List<OverviewEntry>, zone: ZoneId): Set<String> {
+        val deposits = history.filter { it.isIncome && it.intoSavings && it.category in SAVINGS_DEPOSIT_CATEGORIES }
+        val paid = ArrayList<OverviewEntry>()
+        val used = HashSet<Long>()
+        for (d in deposits) {
+            history.filter {
+                !it.isIncome && it.id !in used && it.category in LEARN_CATEGORIES && payeeKey(it.merchant).isNotEmpty() &&
+                    it.amountPaise == d.amountPaise && kotlin.math.abs(it.timestamp - d.timestamp) <= 3 * DAY
+            }.minByOrNull { kotlin.math.abs(it.timestamp - d.timestamp) }?.let { used += it.id; paid += it }
+        }
+        paid += history.filter { !it.isIncome && it.toSavings && it.id !in used && payeeKey(it.merchant).isNotEmpty() }
+        return paid.groupBy { payeeKey(it.merchant) }
+            .filterValues { list -> list.map { YearMonth.from(dayOf(it, zone)) }.toSet().size >= 2 }
+            .keys
+    }
+
+    /**
+     * True when a payment alert names the account ending [last] as where the money went, masked
+     * the way banks write it: "to NORA R Ac X0398", "Beneficiary Account Number | x9200",
+     * "A/c XXXXX670398". Needs at least 3 digits, so a short number can't match by chance.
+     */
+    fun namesAccount(text: String, last: String): Boolean {
+        if (last.length < 3 || !last.all { it.isDigit() }) return false
+        return Regex("(?i)(?:\\bx+|\\*+)\\d*" + last + "(?!\\d)").containsMatchIn(text)
+    }
+
+    /** What a payment into a savings account may be marked as when learning its payee. */
+    private val LEARN_CATEGORIES = setOf(Categorizer.TRANSFERS, Categorizer.OTHER, Categorizer.SELF_TRANSFER, INVESTMENTS)
+
+    /** "Ms. NORARAHUL" and "NORA RAHUL" are one payee: letters and digits only, without a title. */
+    fun payeeKey(merchant: String): String =
+        merchant.lowercase().replace(TITLE, "").filter { it.isLetterOrDigit() }
+
+    private val TITLE = Regex("^\\s*(mr|mrs|ms|miss|master|dr|shri|smt)\\.?\\s+")
 
     /** What the payment into a savings account may be marked as before the user says. */
     private val FUNDING_CATEGORIES = setOf(Categorizer.TRANSFERS, Categorizer.OTHER)
