@@ -2,34 +2,21 @@ package dev.expensetracker.parser
 
 /** Maps SMS sender ids / email domains / message text to a short bank name. */
 object Banks {
-    private val BANKS: List<Pair<String, List<String>>> = listOf(
-        "HDFC" to listOf("hdfcbk", "hdfcbank", "hdfc bank", "hdfc"),
-        "ICICI" to listOf("icicib", "icicit", "icicibank", "icici bank", "icici"),
-        "SBI" to listOf("sbiinb", "sbiupi", "sbipsg", "cbssbi", "atmsbi", "sbicrd", "sbicard", "sbi card", "state bank", "sbi"),
-        "Axis" to listOf("axisbk", "axisbank", "axis bank", "axis"),
-        "Kotak" to listOf("kotakb", "kotak"),
-        "IndusInd" to listOf("indusb", "indusind"),
-        "Yes Bank" to listOf("yesbnk", "yesbak", "yesbank", "yes bank"),
-        "IDFC First" to listOf("idfcfb", "idfcbk", "idfc"),
-        "Federal" to listOf("fedbnk", "federal bank", "federalbank"),
-        "Bank of Baroda" to listOf("bobtxn", "bobsms", "bank of baroda", "bankofbaroda"),
-        "PNB" to listOf("pnbsms", "punjab national", "pnb"),
-        "Canara" to listOf("canbnk", "canara"),
-        "Union Bank" to listOf("unionb", "union bank"),
-        "AU Bank" to listOf("aubank", "au small finance", "au bank"),
-        "DCB Bank" to listOf("dcbbnk", "dcbank", "dcbbank", "dcb bank"),
-        "RBL" to listOf("rblbnk", "rbl bank", "rblcard"),
-        "Amex" to listOf("amexin", "american express"),
-        "OneCard" to listOf("onecrd", "onecard"),
-        "Paytm Payments Bank" to listOf("paytmb", "paytm payments bank"),
-        "Airtel Payments Bank" to listOf("airbnk", "airtel payments bank"),
-    )
+    /** Banks and the sender parts / words that name them, from rules.txt, in order. */
+    private val BANKS: List<Pair<String, List<String>>> by lazy { Rules.banks.map { it.name to it.keywords } }
+
+    /** Each bank's words as one whole-word pattern, for finding the bank in an alert's text. */
+    private val BANK_WORDS: List<Pair<String, Regex>> by lazy {
+        BANKS.map { (name, keys) -> name to Regex("""\b(?:${keys.joinToString("|") { Regex.escape(it) }})\b""") }
+    }
+
+    private val LINKS_AND_UPI_IDS = Regex("""\S+@\S+|https?://\S+""")
 
     /**
      * UPI app senders (e.g. SBI Pay's "SBIUPI") report payments for accounts at any bank,
      * so they don't tell which bank the account is at.
      */
-    private val UPI_APP_SENDERS = listOf("sbiupi")
+    private val UPI_APP_SENDERS: List<String> by lazy { Rules.upiAppSenders }
 
     fun isUpiAppSender(sender: String?): Boolean {
         val s = sender?.lowercase().orEmpty()
@@ -43,10 +30,7 @@ object Banks {
             for ((name, keys) in BANKS) if (keys.any { s.contains(it.replace(" ", "")) || s.contains(it) }) return name
         }
         // Leave out UPI IDs and links: "from goog-payments@axisbank" names the payer's bank, not yours.
-        val t = text.lowercase().replace(Regex("""\S+@\S+|https?://\S+"""), " ")
-        for ((name, keys) in BANKS) {
-            if (keys.any { Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(t) }) return name
-        }
-        return null
+        val t = text.lowercase().replace(LINKS_AND_UPI_IDS, " ")
+        return BANK_WORDS.firstOrNull { (_, words) -> words.containsMatchIn(t) }?.first
     }
 }
