@@ -1,11 +1,11 @@
 package dev.expensetracker.parser
 
 /**
- * A broker's confirmation of a mutual fund order ("Order Sent to AMC", "Investment Successful").
- * It isn't a transaction of its own: the bank already reported the debit (e.g. "ACH-DR-BD-BSE
- * Limited"). It only tells which fund that debit bought, so the debit can be named after it.
+ * A broker's confirmation of a mutual fund order (Paytm Money "Order Sent to AMC", "Investment
+ * Successful"). It is the record of the purchase, named after the fund; when the bank also reports
+ * the debit (e.g. "ACH-DR-BD-BSE Limited"), the two are merged into one payment.
  */
-data class FundOrder(val amountPaise: Long, val fund: String)
+data class FundOrder(val amountPaise: Long, val fund: String, val reference: String? = null)
 
 object FundOrders {
 
@@ -20,12 +20,14 @@ object FundOrders {
         """(?<![\w.])((?:[A-Z0-9&][A-Za-z0-9&']*\s+){1,7}?(?:Fund|Index|ETF|FoF)(?:\s+[A-Za-z0-9&'.()]+){0,4}?\s*(?:Direct|Regular)\s*-?\s*(?:Plan\s*-?\s*)?(?:Growth|IDCW))""",
     )
 
+    private val TXN_ID = Regex("""\btransaction id\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})""", RegexOption.IGNORE_CASE)
+
     fun parse(text: String): FundOrder? {
         if (!ORDER.containsMatchIn(text)) return null
         val amount = AMOUNT.find(text)?.groupValues?.get(1)?.let(TransactionParser::toPaise) ?: return null
         val fund = FUND.find(text)?.groupValues?.get(1)?.let(::tidy) ?: return null
         if (amount <= 0) return null
-        return FundOrder(amount, fund)
+        return FundOrder(amount, fund, TXN_ID.find(text)?.groupValues?.get(1))
     }
 
     /** "Direct- Growth" and "Direct-Growth" read the same; spaces are squeezed. */

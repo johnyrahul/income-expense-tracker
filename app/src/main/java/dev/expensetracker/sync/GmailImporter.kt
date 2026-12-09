@@ -453,10 +453,10 @@ class GmailImporter(
         private const val EMAIL_RESCAN_VERSION = 6
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
-        /** Bump to make every account read its past investment platform emails again. */
-        private const val PLATFORM_SCAN_VERSION = 1
+        /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders). */
+        private const val PLATFORM_SCAN_VERSION = 2
         /** Investment platforms whose emails record purchases and payouts (matched anywhere in From). */
-        private val PLATFORM_SENDERS = listOf("wintwealth")
+        private val PLATFORM_SENDERS = listOf("wintwealth", "paytmmoney")
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
