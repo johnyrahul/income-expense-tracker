@@ -28,7 +28,7 @@ object BrokerTopUps {
         Regex("""\byour payment of\s*$AMOUNT\s*is successful\b[\s\S]{0,60}?\byou can now use this amount for investment""", RegexOption.IGNORE_CASE),
     )
     private val FAILED = Regex(
-        """\btop-?up request of\s*$AMOUNT\s*(?:has failed|is failed)""",
+        """\btop[- ]?up request of\s*$AMOUNT\s*(?:has failed|is failed)""",
         RegexOption.IGNORE_CASE,
     )
     private val ACCOUNT = Regex("""\baccount number\s*:?\s*[0-9X*]*?([0-9]{4})\b""", RegexOption.IGNORE_CASE)
