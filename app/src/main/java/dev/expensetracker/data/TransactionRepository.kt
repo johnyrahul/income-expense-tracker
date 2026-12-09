@@ -270,7 +270,7 @@ class TransactionRepository(
             AccountKind.BANK -> AccountKinds.BANK
         }
         // One card per person (Scapia): every alert goes to the bank's one card, whatever digits it shows.
-        if (p.bank != null && TransactionParser.isSingleCardAlert(rawText, p)) return getOrCreateAccount(p.bank, "", kind, null)
+        p.bank?.let { bank -> if (TransactionParser.isSingleCardAlert(rawText, p)) return getOrCreateAccount(bank, "", kind, null) }
         val last4 = p.accountLast4 ?: run {
             val bankName = p.bank!!
             val numbered = accounts.findNumbered(bankName, kind)
