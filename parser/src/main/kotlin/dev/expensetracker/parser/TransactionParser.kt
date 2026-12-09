@@ -9,39 +9,14 @@ import java.math.BigDecimal
  */
 object TransactionParser {
 
-    private val IGNORE_PATTERNS = listOf(
-        Regex("""\botp\b""", RegexOption.IGNORE_CASE),
-        Regex("""one[ -]time password""", RegexOption.IGNORE_CASE),
-        Regex("""verification code""", RegexOption.IGNORE_CASE),
-        Regex("""\bwill be (debited|credited|deducted)""", RegexOption.IGNORE_CASE),
-        Regex("""\bis due\b|\bdue (date|on|by)\b|minimum amount due|total amount due|\b(total|min(imum)?)\s+due\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)""", RegexOption.IGNORE_CASE),
-        Regex("""\b(declined|failed|unsuccessful|dishonou?red|bounced|reversed? request)\b""", RegexOption.IGNORE_CASE),
-        // Mandate set-ups, and Axis's "NACH debit ... with UMRN ... processed" note that duplicates its
-        // separate "Debit INR ... ACH-DR-<payee>" alert for the same debit.
-        Regex("""\bmandate\b.{0,30}\b(set ?up|created|registered|registration)\b|\bumrn\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bearned you\b.{0,40}\brewards?\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bpassbook balance\b|\bsurya ghar\b""", RegexOption.IGNORE_CASE),
-        // Merchant wallet cashback ("Rs. 8.12 added to Zomato Money"): not a bank or card transaction.
-        Regex("""\badded to (your )?[A-Za-z]+ (money|wallet|cash|credits|coins|points)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(loan|card) application\b|\bapplication (no|number|id|ref)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bbill (generated|statement)\b|\bstatement (is|has been) generated\b|\bbill\b.{0,80}\bhas been generated\b""", RegexOption.IGNORE_CASE),
-        // Newsletter-style notice of a charge that the bank also reports as a debit alert.
-        Regex("""\bnon-maintenance charges\b""", RegexOption.IGNORE_CASE),
-        // Card loan offers ("Loan Facility Reminder. Rs. 294000 loan option available").
-        Regex("""\bloan (facility|option|benefit|offer)\b|\bloan amount of\b.{0,60}\bavailable\b""", RegexOption.IGNORE_CASE),
-        // Promos ("zero processing fee ... ₹399 saved"), milestone vouchers and gift cards.
-        Regex("""\b(zero|0) processing fee\b|\bprocessing fee is on us\b|\bgift (voucher|card|code)\b|\bmilestone\b""", RegexOption.IGNORE_CASE),
-        // Spend-target offers ("Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your Card").
-        Regex("""\bspending (a )?minimum of\b|\bminimum spends? of\b|\bspend and unlock\b|\bunlock (a )?bonus\b""", RegexOption.IGNORE_CASE),
-        // "We have converted the purchase ... into EMIs": the purchase was already reported.
-        Regex("""\bconverted\b.{0,100}\binto (equated monthly|emi)|\bemi on card\b""", RegexOption.IGNORE_CASE),
-        // Loan overdue / demand notices.
-        Regex("""\birregular by\b|\bpenal charges\b|\bloan account no\b""", RegexOption.IGNORE_CASE),
-        // An insurer's premium receipt; the payment itself comes as a bank or card alert.
-        Regex("""\bpayment received from customer\b|\bthank you for making the premium payment\b""", RegexOption.IGNORE_CASE),
-    )
+    /** Junk that isn't a completed transaction (OTPs, offers, notices): the [ignore] section of rules.txt. */
+    private val LINK = Regex("""https?://\S+""")
+    private val WHITESPACE = Regex("""\s+""")
+    private val LEADING_TITLE = Regex("""^(vpa|mr\.?|ms\.?|mrs\.?|miss\.?)\s+""", RegexOption.IGNORE_CASE)
+    private val LEADING_UPI = Regex("""^@?upi_""", RegexOption.IGNORE_CASE)
+    private val UNCLEARED_CHEQUE = Regex("""uncleared che\w*""")
+
+    private val IGNORE_PATTERNS: List<Regex> by lazy { Rules.ignore }
 
     // Verb forms only, so "credit card" / "debit card" don't count as a direction.
     private val DEBIT_WORDS = Regex(
@@ -180,11 +155,11 @@ object TransactionParser {
     fun stripBoilerplate(rawText: String): String = rawText
         // Unicode spaces (Scapia puts hair spaces around "₹150.00") count as spaces.
         .replace(UNICODE_SPACE, " ")
-        .replace(Regex("""https?://\S+"""), " ")
+        .replace(LINK, " ")
         .replace(EMAIL_DISCLAIMER, " ")
         .replace(FOOTER, " ")
         .replace(SECURITY_ADVICE, " ")
-        .replace(Regex("""\s+"""), " ").trim()
+        .replace(WHITESPACE, " ").trim()
 
     const val AMAZON_PAY = "Amazon Pay"
     private val AMAZON_PAY_SENDER = Regex("""@amazonpay\.in$""", RegexOption.IGNORE_CASE)
@@ -204,7 +179,7 @@ object TransactionParser {
      * Limited was successful". Reminders and failures aren't payments.
      */
     private fun parseAmazonPayBill(rawText: String): ParsedTransaction? {
-        val text = rawText.replace(Regex("""\s+"""), " ")
+        val text = rawText.replace(WHITESPACE, " ")
         PAYMENT_TO.find(text)?.let { m ->
             val amount = toPaise(m.groupValues[1])?.takeIf { it > 0 } ?: return null
             return amazonPayReceipt(amount, m.groupValues[2].trim(), null)
@@ -357,9 +332,9 @@ object TransactionParser {
 
     private fun clean(raw: String): String? {
         val s = raw.trim().trimEnd('.', '-', ',', ' ')
-            .replace(Regex("""^(vpa|mr\.?|ms\.?|mrs\.?|miss\.?)\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(LEADING_TITLE, "")
             // Yes Bank card spends on UPI: "at UPI_GOOD SAMARITAN MED".
-            .replace(Regex("""^@?upi_""", RegexOption.IGNORE_CASE), "")
+            .replace(LEADING_UPI, "")
         if (s.length < 2) return null
         if (NOT_A_NAME.matches(s)) return null
         return s
@@ -367,7 +342,7 @@ object TransactionParser {
 
     private fun findMode(text: String): PaymentMode {
         // HDFC's footer "does not include uncleared cheque amount" is not a cheque payment.
-        val t = text.lowercase().replace(Regex("""uncleared che\w*"""), " ")
+        val t = text.lowercase().replace(UNCLEARED_CHEQUE, " ")
         return when {
             "upi" in t || "vpa" in t -> PaymentMode.UPI
             "atm" in t || "cash withdrawal" in t || "withdrawn" in t -> PaymentMode.ATM

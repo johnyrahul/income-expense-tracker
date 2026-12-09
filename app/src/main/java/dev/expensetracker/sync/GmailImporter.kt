@@ -5,6 +5,7 @@ import com.sun.mail.imap.IMAPFolder
 import dev.expensetracker.data.Settings
 import dev.expensetracker.data.Sources
 import dev.expensetracker.data.TransactionRepository
+import dev.expensetracker.parser.Rules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -456,7 +457,7 @@ class GmailImporter(
         /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders, 3: Paytm Money top-ups, 4-5: CRED card payments). */
         private const val PLATFORM_SCAN_VERSION = 6
         /** Investment platforms (purchases, payouts) and bill-payment apps (card payments) whose emails are records (matched anywhere in From). */
-        private val PLATFORM_SENDERS = listOf("wintwealth", "paytmmoney", "cred.club")
+        private val PLATFORM_SENDERS get() = Rules.platformSenders
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
@@ -475,23 +476,9 @@ class GmailImporter(
         const val LOGIN_REJECTED =
             "Gmail rejected the login. Check the address, and use an app password (not your normal Gmail password)."
 
-        private val SUBJECT_WORDS = listOf(
-            "debited", "credited", "debit", "credit", "transaction", "txn", "spent", "payment", "alert",
-            "upi", "withdraw", "purchase", "refund", "received", "statement",
-            // Brokers' fund order confirmations, which name the fund a SIP debit bought.
-            "order sent to amc", "investment successful", "investments are successful",
-            // Fund platforms' purchase confirmations (Groww "SIP: Units allocated"), recorded as investments.
-            "units allocated",
-            // Brokers' trading account top-ups (Paytm Money "Funds Added Successfully").
-            "funds added", "added successfully",
-        )
-
-        /** Parts of bank and card issuer sender addresses (matched anywhere in From). */
-        private val SENDER_PARTS = listOf(
-            "hdfcbank", "axisbank", "icicibank", "sbi.co.in", "sbicard", "kotak", "federalbank", "yesbank",
-            "idfcfirstbank", "dcbbank", "bankofbaroda", "airtel", "indusind", "aubank", "rblbank", "pnb",
-            "canarabank", "unionbank", "idbibank", "scapia", "getonecard", "hsbc", "sc.com", "citi",
-        )
+        /** Subject words and sender parts that mark an email as a bank alert (rules.txt in the parser module). */
+        private val SUBJECT_WORDS get() = Rules.gmailSubjectWords
+        private val SENDER_PARTS get() = Rules.gmailSenderParts
 
         fun htmlToText(html: String): String = html
             .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")

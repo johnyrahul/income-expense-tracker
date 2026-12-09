@@ -16,3 +16,10 @@ kotlin {
 dependencies {
     testImplementation(libs.junit)
 }
+
+// GoldenOutputTest: -Pgolden.update=true regenerates expected.txt; -Pgolden.corpus/-Pgolden.out run a private corpus.
+tasks.test {
+    listOf("golden.update", "golden.corpus", "golden.out").forEach { k ->
+        project.findProperty(k)?.let { systemProperty(k, it.toString()) }
+    }
+}

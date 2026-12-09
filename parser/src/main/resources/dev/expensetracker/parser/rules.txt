@@ -1,0 +1,210 @@
+# Keyword rules for reading bank alert emails and guessing categories.
+#
+# Edit this file to teach the app a new merchant, bank or junk phrase: no code change needed.
+# The golden test (GoldenOutputTest) shows exactly which results a change affects.
+#
+# Format
+#   [section]            starts a section; [expense: <category>] and similar name a category or bank.
+#   a, b, c              keyword sections: comma-separated, any number of lines. Matched as whole
+#                        words, case-insensitive. Order matters: the first matching section wins.
+#   one regex per line   in [ignore] (case-insensitive).
+#   # ...                a comment line.
+
+# ---------------------------------------------------------------------------------------------------
+# Expense categories. A keyword in the payee name is a confident guess; elsewhere in the alert, weaker.
+
+[expense: Food & Dining]
+swiggy, zomato, restaurant, cafe, dominos, domino's, pizza, mcdonald, kfc, starbucks, burger, eatsure, chaayos, haldiram, biryani, bakery, food
+# Kerala "hotels" are restaurants; card alerts cut names short ("MALABAR PRIME REST").
+hotel, resta, rest, bakes, cakes, sweets
+
+[expense: Groceries]
+bigbasket, blinkit, zepto, dmart, instamart, grocery, grofers, jiomart, more retail, reliance fresh, spencer, nature's basket, supermarket, super market, kirana, bbnow
+stores, margin free, margin fre, marginfree, fruits, vegetables, vegitables, provision
+
+[expense: Shopping]
+amazon, flipkart, myntra, ajio, meesho, nykaa, tata cliq, croma, reliance digital, decathlon, ikea, lifestyle, westside, zara, h&m, uniqlo, lenskart
+
+[expense: Fuel]
+petrol, fuel, hpcl, bpcl, indian oil, iocl, shell, nayara, filling station, fuels, petro
+
+[expense: Transport]
+uber, ola, rapido, metro, irctc, redbus, fastag, toll, parking, namma yatri, bmtc, best bus, national highways, nhai
+
+[expense: Bills & Utilities]
+electricity, bescom, tneb, msedcl, tata power, adani elec, airtel, jio, vodafone, bsnl, broadband, act fibernet, recharge, dth, tata play, water bill, indane, bharatgas, hp gas, postpaid, bill pay, billdesk, bbps
+air fiber, airfiber, fiber
+# Software subscriptions.
+anthropic, openai, chatgpt, github, google one, google workspace, microsoft 365, adobe, icloud, dropbox
+# Bank account charges (user's choice, 2026-12-08).
+ser chgs, service charge, service charges, aqb, sms chgs, sms charges
+
+[expense: Rent]
+rent, nobroker, housing.com, maintenance
+
+[expense: Entertainment]
+netflix, spotify, hotstar, prime video, primevideo, bookmyshow, pvr, inox, youtube, sonyliv, zee5, jiocinema, steam, playstation
+
+[expense: Health]
+pharmacy, apollo, medplus, hospital, clinic, 1mg, pharmeasy, netmeds, diagnostic, practo, cult.fit, cultfit, gym
+medical, medicals, medic, med, dental, eye cli, eye care
+
+[expense: Travel]
+makemytrip, goibibo, cleartrip, indigo, air india, vistara, akasa, spicejet, oyo, airbnb, booking.com, yatra, ixigo
+
+[expense: Education]
+school, college, university, udemy, coursera, byju, unacademy, tuition
+
+[expense: EMI & Loans]
+emi, loan, bajaj fin, nach, ach d
+
+[expense: Investments]
+zerodha, groww, upstox, mutual fund, nps, kuvera, indmoney, smallcase, ppf, angel one, iccl, nse clearing, bse
+# Money added to a broker's trading account (bought stocks or ETFs with it).
+paytm money, 5paisa, kotak securities, icici securities, hdfc securities, motilal oswal
+# LIC policies are savings plans, so the premium is an investment (user's choice, 2026-12-08).
+lic of india, life insurance corporation
+
+[expense: Insurance]
+insurance, policybazaar, hdfc life, icici pru, star health, acko
+
+# Spends paid through a payment app (CRED's "Dreamplug") whose purpose the alert doesn't say.
+[expense: Payments]
+dreamplug
+
+[expense: Personal Care]
+salon, urban company, urbanclap, spa
+
+[expense: Cash Withdrawal]
+atm, cash withdrawal, withdrawn
+
+# ---------------------------------------------------------------------------------------------------
+# Income categories.
+
+[income: Salary]
+salary, sal for, payroll, sal cr, rzpx
+
+[income: Refund]
+refund, reversal, reversed, cashback
+# Money back from a shop, or an insurance claim: it offsets spending, it isn't income.
+flipkart, amazon, myntra, lombard, insurance, claim, star health, hdfc ergo
+
+[income: Interest]
+interest, int.pd, int pd, int cr
+
+[income: Dividend]
+dividend, div pay, divpay
+
+[income: Investments]
+redemption, zerodha, groww, mutual fund, paytm money
+
+# ---------------------------------------------------------------------------------------------------
+# Banks: parts of a sender address, or words in the alert, that name the bank. The sender is checked
+# first; in the text, UPI IDs and links are left out (a payer's @axisbank isn't your bank).
+
+[bank: HDFC]
+hdfcbk, hdfcbank, hdfc bank, hdfc
+[bank: ICICI]
+icicib, icicit, icicibank, icici bank, icici
+[bank: SBI]
+sbiinb, sbiupi, sbipsg, cbssbi, atmsbi, sbicrd, sbicard, sbi card, state bank, sbi
+[bank: Axis]
+axisbk, axisbank, axis bank, axis
+[bank: Kotak]
+kotakb, kotak
+[bank: IndusInd]
+indusb, indusind
+[bank: Yes Bank]
+yesbnk, yesbak, yesbank, yes bank
+[bank: IDFC First]
+idfcfb, idfcbk, idfc
+[bank: Federal]
+fedbnk, federal bank, federalbank
+[bank: Bank of Baroda]
+bobtxn, bobsms, bank of baroda, bankofbaroda
+[bank: PNB]
+pnbsms, punjab national, pnb
+[bank: Canara]
+canbnk, canara
+[bank: Union Bank]
+unionb, union bank
+[bank: AU Bank]
+aubank, au small finance, au bank
+[bank: DCB Bank]
+dcbbnk, dcbank, dcbbank, dcb bank
+[bank: RBL]
+rblbnk, rbl bank, rblcard
+[bank: Amex]
+amexin, american express
+[bank: OneCard]
+onecrd, onecard
+[bank: Paytm Payments Bank]
+paytmb, paytm payments bank
+[bank: Airtel Payments Bank]
+airbnk, airtel payments bank
+
+# UPI app senders (e.g. SBI Pay's "SBIUPI") report payments for accounts at any bank, so they don't
+# tell which bank the account is at.
+[upi-app-senders]
+sbiupi
+
+# ---------------------------------------------------------------------------------------------------
+# Not transactions: an alert matching any of these is skipped (one regex per line, case-insensitive).
+
+[ignore]
+\botp\b
+one[ -]time password
+verification code
+\bwill be (debited|credited|deducted)
+\bis due\b|\bdue (date|on|by)\b|minimum amount due|total amount due|\b(total|min(imum)?)\s+due\b
+\bhas requested\b|\bcollect request\b|\brequested money\b|\bpayment request\b
+\bpre-?approved\b|\beligible for\b|\bget (up ?to )?(rs\.?|inr|₹)
+\b(declined|failed|unsuccessful|dishonou?red|bounced|reversed? request)\b
+# Mandate set-ups, and Axis's "NACH debit ... with UMRN ... processed" note that duplicates its
+# separate "Debit INR ... ACH-DR-<payee>" alert for the same debit.
+\bmandate\b.{0,30}\b(set ?up|created|registered|registration)\b|\bumrn\b
+\bearned you\b.{0,40}\brewards?\b
+\bepfo\b|\bprovident fund\b|\bpf (balance|passbook|contribution)\b|\bpassbook balance\b|\bsurya ghar\b
+# Merchant wallet cashback ("Rs. 8.12 added to Zomato Money"): not a bank or card transaction.
+\badded to (your )?[A-Za-z]+ (money|wallet|cash|credits|coins|points)\b
+\b(loan|card) application\b|\bapplication (no|number|id|ref)\b
+\bbill (generated|statement)\b|\bstatement (is|has been) generated\b|\bbill\b.{0,80}\bhas been generated\b
+# Newsletter-style notice of a charge that the bank also reports as a debit alert.
+\bnon-maintenance charges\b
+# Card loan offers ("Loan Facility Reminder. Rs. 294000 loan option available").
+\bloan (facility|option|benefit|offer)\b|\bloan amount of\b.{0,60}\bavailable\b
+# Promos ("zero processing fee ... ₹399 saved"), milestone vouchers and gift cards.
+\b(zero|0) processing fee\b|\bprocessing fee is on us\b|\bgift (voucher|card|code)\b|\bmilestone\b
+# Spend-target offers ("Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your Card").
+\bspending (a )?minimum of\b|\bminimum spends? of\b|\bspend and unlock\b|\bunlock (a )?bonus\b
+# "We have converted the purchase ... into EMIs": the purchase was already reported.
+\bconverted\b.{0,100}\binto (equated monthly|emi)|\bemi on card\b
+# Loan overdue / demand notices.
+\birregular by\b|\bpenal charges\b|\bloan account no\b
+# An insurer's premium receipt; the payment itself comes as a bank or card alert.
+\bpayment received from customer\b|\bthank you for making the premium payment\b
+
+# ---------------------------------------------------------------------------------------------------
+# Which Gmail emails are downloaded at all. An email is read when its subject has one of these words,
+# or its sender address contains one of the sender parts.
+
+[gmail-subject-words]
+debited, credited, debit, credit, transaction, txn, spent, payment, alert
+upi, withdraw, purchase, refund, received, statement
+# Brokers' fund order confirmations, which name the fund a SIP debit bought.
+order sent to amc, investment successful, investments are successful
+# Fund platforms' purchase confirmations (Groww "SIP: Units allocated"), recorded as investments.
+units allocated
+# Brokers' trading account top-ups (Paytm Money "Funds Added Successfully").
+funds added, added successfully
+
+# Parts of bank and card issuer sender addresses (matched anywhere in From).
+[gmail-sender-parts]
+hdfcbank, axisbank, icicibank, sbi.co.in, sbicard, kotak, federalbank, yesbank
+idfcfirstbank, dcbbank, bankofbaroda, airtel, indusind, aubank, rblbank, pnb
+canarabank, unionbank, idbibank, scapia, getonecard, hsbc, sc.com, citi
+
+# Investment platforms (purchases, payouts) and bill-payment apps (card payments) whose emails are
+# records (matched anywhere in From). Their emails keep more text, since amounts come after tables.
+[platform-senders]
+wintwealth, paytmmoney, cred.club
