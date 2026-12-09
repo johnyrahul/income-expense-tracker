@@ -148,7 +148,7 @@ wait_for "cardSpent"
 if tap_desc "Previous month"; then shot 4-prev-month; alive "previous month"; fi
 if tap_desc "Next month"; then sleep 1; fi
 # The review banner opens the Needs review chip; from there, the review queue and a transaction.
-if tap_desc "1 transaction needs your review" || tap_desc "2 transactions need your review" || tap_desc "3 transactions need your review"; then
+if tap_desc "reviewBanner"; then
   shot 5-review-chip; alive "review chip"
   if tap_desc "reviewOneByOne"; then
     shot 5-review; alive "review"
