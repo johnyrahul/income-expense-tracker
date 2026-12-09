@@ -109,13 +109,14 @@ wait_for "₹1,824"
 
 # Budget tab: set a limit on a category with spending, see it in this month and the last 6 months.
 open_screen "tabBudget" "budgetTab"; shot 3b-budget; alive "budget tab"
-open_screen "setLimit0" "budgetAmount"
+# The first "Set limit" is the biggest spend without a limit (Shopping).
+open_screen "Set limit" "budgetAmount"; shot 3b1-budget-sheet
 tap_desc "budgetAmount"; adb shell input text "1000"; sleep 1
 # Done on the keyboard hides it, so Save is on screen.
 adb shell input keyevent KEYCODE_ENTER; sleep 1
-open_screen "saveBudget" "budgetRow0"; wait_for "budgetSummary"; shot 3b2-budget-set; alive "budget set"
-open_screen "budgetLast6" "budgetTable"; shot 3b3-budget-history; alive "budget history"
-open_screen "budgetThisMonth" "budgetSummary"
+open_screen "saveBudget" "Category limits"; wait_for "budgetSummary"; shot 3b2-budget-set; alive "budget set"
+open_screen "Last 6 months" "budgetTable"; shot 3b3-budget-history; alive "budget history"
+open_screen "This month" "budgetSummary"
 open_screen "tabOverview" "cardSpent"
 
 open_screen "Settings" "Gmail"; shot 2-settings; alive "settings"

@@ -51,6 +51,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -317,7 +319,7 @@ private fun HistoryTable(months: List<YearMonth>, rows: List<BudgetHistoryRow>, 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun BudgetSheet(
     month: YearMonth,
@@ -336,7 +338,11 @@ private fun BudgetSheet(
     val paise = parseRupees(amount)?.takeIf { it > 0 }
     val keyboard = LocalSoftwareKeyboardController.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The sheet is its own window, so it exposes its test tags itself (for the smoke test).
+        Column(
+            Modifier.semantics { testTagsAsResourceId = true }.padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (category == null) {
                 Text("Set a limit", style = MaterialTheme.typography.titleLarge)
                 Picker(label = "Category", selected = picked, options = options, display = { it }, onSelect = { picked = it })
