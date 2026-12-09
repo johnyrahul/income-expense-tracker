@@ -454,7 +454,7 @@ class GmailImporter(
         /** Bump to make every account look through its past emails for card statements again. */
         private const val STATEMENT_SCAN_VERSION = 1
         /** Bump to make every account read its past investment platform emails again (2: Paytm Money orders, 3: Paytm Money top-ups, 4-5: CRED card payments). */
-        private const val PLATFORM_SCAN_VERSION = 5
+        private const val PLATFORM_SCAN_VERSION = 6
         /** Investment platforms (purchases, payouts) and bill-payment apps (card payments) whose emails are records (matched anywhere in From). */
         private val PLATFORM_SENDERS = listOf("wintwealth", "paytmmoney", "cred.club")
         private val syncLock = Mutex()
@@ -483,7 +483,7 @@ class GmailImporter(
             // Fund platforms' purchase confirmations (Groww "SIP: Units allocated"), recorded as investments.
             "units allocated",
             // Brokers' trading account top-ups (Paytm Money "Funds Added Successfully").
-            "funds added",
+            "funds added", "added successfully",
         )
 
         /** Parts of bank and card issuer sender addresses (matched anywhere in From). */
