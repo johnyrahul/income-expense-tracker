@@ -112,6 +112,7 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
                             account.bank.takeIf { it.isNotBlank() },
                             account.last4.takeIf { it.isNotBlank() }?.let { "ending $it" },
                             "savings".takeIf { account.isSavings },
+                            account.defaultCategory?.let { "all $it" },
                             "$txnCount transactions",
                         ).joinToString(" · "),
                     )
@@ -139,6 +140,7 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
     if (editing) {
         var name by remember { mutableStateOf(account.name) }
         var savings by remember { mutableStateOf(account.isSavings) }
+        var defaultCategory by remember { mutableStateOf(account.defaultCategory.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Edit account") },
@@ -154,6 +156,16 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
                             Switch(checked = savings, onCheckedChange = { savings = it })
                         }
                     }
+                    if (account.kind == AccountKinds.CREDIT_CARD || account.kind == AccountKinds.WALLET) {
+                        Picker(
+                            label = "Every spend is",
+                            selected = defaultCategory,
+                            options = listOf("") + categoriesFor(isIncome = false, current = defaultCategory.ifEmpty { null }),
+                            display = { it.ifEmpty { "Decide for each spend" } },
+                            onSelect = { defaultCategory = it },
+                        )
+                        Hint("For a card used for one thing, like a fuel card: its spends get this category and never need review.")
+                    }
                     if (account.kind != AccountKinds.CASH && all.size > 1) {
                         TextButton(onClick = { editing = false; merging = true }) { Text("Merge into another account…") }
                     }
@@ -161,7 +173,7 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.editAccount(account, name.trim(), savings)
+                    vm.editAccount(account, name.trim(), savings, defaultCategory.ifEmpty { null })
                     editing = false
                 }) { Text("Save") }
             },
