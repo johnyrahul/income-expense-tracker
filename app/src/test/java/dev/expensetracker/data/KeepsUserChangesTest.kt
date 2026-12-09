@@ -171,6 +171,27 @@ class KeepsUserChangesTest {
         "SCHEME NAME PGIM INDIA MIDCAP OPPORTUNITIES FUND - DIRECT PLAN - GROWTH SIP AMOUNT ₹4,999.75 UNITS ALLOCATED 63.248 ORDER ID GME0001TESTA"
     private val growwSip2 = growwSip.replace("PGIM INDIA MIDCAP OPPORTUNITIES FUND", "MAHINDRA MANULIFE FLEXI CAP YOJANA").replace("TESTA", "TESTB")
 
+    @Test fun mergingAnOrderStoredTwiceKeepsTheUsersCopy() = runBlocking {
+        val order = "Order Sent to AMC. ₹5,000 Order Sent to AMC Hi Test User, Your below investment has been successfully placed with " +
+            "the AMC. HDFC Small Cap Fund Direct-Growth SIP Transaction ID: P-MF-HDFC-C-55"
+        val done = "Your Investments are successful. ₹5,000 Investment Successful Hi Test User, Your investment request has been " +
+            "successfully processed. HDFC Small Cap Fund Direct-Growth SIP Transaction ID: P-MF-HDFC-C-55"
+        val txns = db.txnDao()
+        repo.ingestMessage(order, "alerts@paytmmoney.com", t0, Sources.EMAIL, "email:<ptm-o>")
+        // An earlier build stored the second email as another purchase; the user edited that copy.
+        txns.insert(Txn(amountPaise = 5_000_00, isIncome = false, timestamp = t0 + 86_400_000, merchant = "HDFC Small Cap Fund Direct - Growth",
+            category = "Investments", needsReview = false, accountId = null, mode = "OTHER", source = Sources.EMAIL, sourceKey = "email:<ptm-s>",
+            rawText = done))
+        val edited = txns.getBySourceKey("email:<ptm-s>")!!
+        repo.setCategory(edited.id, "Self Transfer", rememberForMerchant = false)
+        repo.renameMerchant(txns.get(edited.id)!!, "Small cap SIP")
+        repo.mergeDuplicatePlatformOrders()
+        assertNull(txns.getBySourceKey("email:<ptm-o>"))
+        val kept = txns.getBySourceKey("email:<ptm-s>")!!
+        assertEquals("Self Transfer", kept.category)
+        assertEquals("Small cap SIP", kept.merchant)
+    }
+
     @Test fun userChangesToAnAllotmentAreKept() = runBlocking {
         repo.ingestMessage(growwSip, "noreply@groww.in", t0, Sources.EMAIL, "email:<groww-1>")
         repo.ingestMessage(growwSip2, "noreply@groww.in", t0 + 60_000, Sources.EMAIL, "email:<groww-2>")

@@ -36,6 +36,10 @@ object FundOrders {
         .replace(Regex("""\s+"""), " ")
         .trim()
 
+    /** The first of an order's emails ("Order Sent to AMC"), rather than the later "successful" one. */
+    fun isOrderSent(text: String) = ORDER_SENT.containsMatchIn(text)
+    private val ORDER_SENT = Regex("""\border sent to (the )?amc\b""", RegexOption.IGNORE_CASE)
+
     /** A debit already named after a fund needs no other name. */
     fun namesAFund(merchant: String?) = merchant != null && FUND.containsMatchIn(merchant)
 }
