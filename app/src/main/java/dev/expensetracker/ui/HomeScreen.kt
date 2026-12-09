@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Card
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -248,6 +250,14 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: 
         if (budget.lines.isNotEmpty()) {
             item { BudgetBanner(budget) { vm.showBudgetHistory(false); vm.showTab(HomeTab.BUDGET) } }
         }
+        val byAccount = overview.spentByAccount
+        if (!byAccount.isEmpty) {
+            item { SpentByAccountCard(byAccount, vm) }
+        }
+        val byPlatform = overview.investedByPlatform
+        if (byPlatform.isNotEmpty()) {
+            item { InvestedByPlatformCard(byPlatform, overview.totals.investedPaise, vm) }
+        }
         if (summary.byCategory.isNotEmpty()) {
             item {
                 Row(
@@ -414,6 +424,47 @@ private fun TransactionsTab(vm: MainViewModel, onOpen: (Long) -> Unit, onReview:
                 }
             }
         }
+        if (view.filter == TxnFilter.SPENT) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Paid with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PaidWith.entries.forEach { p ->
+                        FilterChip(
+                            selected = view.paidWith == p && view.account == null,
+                            onClick = { vm.setPaidWith(p) },
+                            label = { Text(p.label) },
+                            modifier = Modifier.testTag(p.tag),
+                        )
+                    }
+                }
+            }
+        }
+        view.account?.let { a ->
+            item {
+                InputChip(
+                    selected = true,
+                    onClick = vm::clearTxnAccount,
+                    label = { Text("Paid with: ${a.name}") },
+                    trailingIcon = { Icon(Icons.Default.Close, "Remove account filter", Modifier.size(16.dp)) },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("accountChip"),
+                )
+            }
+        }
+        view.platform?.let { p ->
+            item {
+                InputChip(
+                    selected = true,
+                    onClick = vm::clearTxnPlatform,
+                    label = { Text("Platform: $p") },
+                    trailingIcon = { Icon(Icons.Default.Close, "Remove platform filter", Modifier.size(16.dp)) },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("platformChip"),
+                )
+            }
+        }
         view.category?.let { c ->
             item {
                 InputChip(
@@ -464,14 +515,18 @@ private fun TransactionsTab(vm: MainViewModel, onOpen: (Long) -> Unit, onReview:
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            items(list, key = { it.txn.id }) { TxnRow(it) { onOpen(it.txn.id) } }
+            items(list, key = { it.txn.id }) { TxnRow(it, showPaidWith = view.filter == TxnFilter.SPENT) { onOpen(it.txn.id) } }
         }
     }
 }
 
 /** What a filter counts, so the totals match the Overview cards. */
 private fun filterNote(v: TxnListView): String? = when (v.filter) {
-    TxnFilter.SPENT -> if (v.category == null && v.query.isBlank()) "After refunds and cashback. Investments are under Invested." else null
+    TxnFilter.SPENT -> when {
+        v.category != null || v.query.isNotBlank() -> null
+        v.paidWith != PaidWith.ALL || v.account != null -> "After refunds and cashback."
+        else -> "After refunds and cashback. Investments are under Invested."
+    }
     TxnFilter.INCOME -> "Salary and dividends only. Other money received is under Transfers; refunds and cashback reduce Spent."
     TxnFilter.INVESTED -> "Investments, plus money put into accounts you marked as savings."
     TxnFilter.TRANSFERS -> "Between your own accounts, money lent or paid back, credit card bills, and money received that isn't salary or a dividend. Not counted as income or spending."
@@ -704,4 +759,80 @@ private fun gmailSyncLine(g: MainViewModel.GmailUi): String? = when {
     g.activity != null -> g.activity
     g.lastCheckAt > 0 -> "Gmail synced ${formatWhen(g.lastCheckAt)}"
     else -> "Gmail not synced yet"
+}
+
+/** The Overview's "Spent by card & account": credit cards, then bank accounts, then the rest. */
+@Composable
+private fun SpentByAccountCard(s: SpendByAccount, vm: MainViewModel) {
+    val total = s.totalPaise
+    val max = (s.cards + s.banks + s.other).maxOf { it.paise }
+    val money = LocalMoneyColors.current
+    BreakdownCard("Spent by card & account", total, ExpenseColor, "spentByAccount") {
+        if (s.cards.isNotEmpty()) {
+            GroupHeader("Credit cards", s.cardsPaise, total, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) {
+                vm.openSpentPaidWith(PaidWith.CARD)
+            }
+            s.cards.forEach { l -> BreakdownLine(l.name, l.paise, max, MaterialTheme.colorScheme.tertiary) { vm.openSpentFor(l) } }
+        }
+        if (s.banks.isNotEmpty()) {
+            GroupHeader("Bank accounts", s.banksPaise, total, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) {
+                vm.openSpentPaidWith(PaidWith.BANK)
+            }
+            s.banks.forEach { l -> BreakdownLine(l.name, l.paise, max, MaterialTheme.colorScheme.primary) { vm.openSpentFor(l) } }
+        }
+        if (s.other.isNotEmpty()) {
+            if (s.cards.isNotEmpty() || s.banks.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            s.other.forEach { l ->
+                BreakdownLine(l.name, l.paise, max, money.spend.copy(alpha = 0.5f), onClick = l.accountId?.let { { vm.openSpentFor(l) } })
+            }
+        }
+    }
+}
+
+/** The Overview's "Invested by platform" (Paytm Money, Groww, …, a savings account, or direct). */
+@Composable
+private fun InvestedByPlatformCard(lines: List<LabelTotal>, total: Long, vm: MainViewModel) {
+    val max = lines.maxOf { it.paise }
+    BreakdownCard("Invested by platform", total, InvestedColor, "investedByPlatform") {
+        lines.forEach { l -> BreakdownLine(l.name, l.paise, max, InvestedColor) { vm.openInvestedOn(l.name) } }
+    }
+}
+
+@Composable
+private fun BreakdownCard(title: String, total: Long, totalColor: Color, tag: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag(tag)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(formatPaise(total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = totalColor)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(label: String, paise: Long, total: Long, bg: Color, fg: Color, onClick: () -> Unit) {
+    val pct = if (total > 0) Math.round(paise * 100.0 / total) else 0L
+    Surface(color = bg, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, modifier = Modifier.weight(1f))
+            Text("${formatPaise(paise)} · $pct%", style = MaterialTheme.typography.labelLarge, color = fg)
+        }
+    }
+}
+
+@Composable
+private fun BreakdownLine(name: String, paise: Long, max: Long, barColor: Color, onClick: (() -> Unit)?) {
+    val m = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Column(m.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row {
+            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(formatPaise(paise), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(barColor.copy(alpha = 0.15f))) {
+            val f = if (max > 0) (paise.toFloat() / max).coerceIn(0.02f, 1f) else 0f
+            Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(barColor))
+        }
+    }
 }
