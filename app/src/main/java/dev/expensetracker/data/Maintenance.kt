@@ -27,6 +27,11 @@ class Maintenance(private val repository: TransactionRepository, private val set
             Log.i(TAG, "merged $merged duplicate email transactions, $orders fund orders recorded twice, $promoted platform emails made the record")
             settings.duplicateRepairVersion = DUPLICATE_REPAIR_VERSION
         }
+        if (settings.accountRepairVersion < ACCOUNT_REPAIR_VERSION) {
+            val merged = repository.mergeSingleCardAccounts()
+            Log.i(TAG, "merged $merged numbered entries of one-card products into their card")
+            settings.accountRepairVersion = ACCOUNT_REPAIR_VERSION
+        }
         if (settings.statementRepairVersion < STATEMENT_REPAIR_VERSION) {
             repository.repairStatements()
             settings.statementRepairVersion = STATEMENT_REPAIR_VERSION
@@ -39,6 +44,8 @@ class Maintenance(private val repository: TransactionRepository, private val set
         const val EMAIL_REPAIR_VERSION = 8
         /** Bump to merge Gmail transactions stored twice once more, after matching improves. */
         const val DUPLICATE_REPAIR_VERSION = 3
+        /** Bump to merge numbered entries of one-card products (Scapia) into their card once more. */
+        const val ACCOUNT_REPAIR_VERSION = 1
         /** Bump to re-read stored card statements once after statement parser fixes. */
         const val STATEMENT_REPAIR_VERSION = 4
     }

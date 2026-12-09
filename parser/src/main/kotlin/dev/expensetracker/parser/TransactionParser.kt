@@ -215,6 +215,18 @@ object TransactionParser {
         else -> null
     }
 
+    /**
+     * Card products that are one card per person (Scapia): the digits in their alerts change
+     * (virtual, physical, add-on and reissued cards), so they never tell cards apart.
+     */
+    private val SINGLE_CARD_PRODUCT = Regex("""\bscapia\b""", RegexOption.IGNORE_CASE)
+
+    /** A card alert for a one-card product, whatever digits it shows. See [SINGLE_CARD_PRODUCT]. */
+    fun isSingleCardAlert(rawText: String, parsed: ParsedTransaction): Boolean =
+        parsed.accountKind == AccountKind.CREDIT_CARD && namesSingleCardProduct(rawText)
+
+    fun namesSingleCardProduct(rawText: String): Boolean = SINGLE_CARD_PRODUCT.containsMatchIn(rawText)
+
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null

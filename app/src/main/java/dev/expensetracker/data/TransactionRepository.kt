@@ -166,7 +166,7 @@ class TransactionRepository(
         val parsed = TransactionParser.parse(text, sender) ?: return false
         if (!isFromAccountProvider(parsed)) return false
         return db.withTransaction {
-            val account = accountFor(parsed)
+            val account = accountFor(parsed, text)
             // Alerts for an account the user said isn't theirs are ignored.
             if (account?.ownership == Ownership.NOT_MINE) return@withTransaction false
             val same = parsed.reference?.let { txns.findByReference(it, parsed.amountPaise) }
@@ -262,13 +262,15 @@ class TransactionRepository(
      * - No bank (a UPI app's alert, e.g. SBI Pay about an HDFC account): the one account with that
      *   number, else none.
      */
-    internal suspend fun accountFor(p: ParsedTransaction): Account? {
+    internal suspend fun accountFor(p: ParsedTransaction, rawText: String = ""): Account? {
         if (p.bank == null && p.accountLast4 == null) return null
         val kind = when (p.accountKind) {
             AccountKind.CREDIT_CARD -> AccountKinds.CREDIT_CARD
             AccountKind.WALLET -> AccountKinds.WALLET
             AccountKind.BANK -> AccountKinds.BANK
         }
+        // One card per person (Scapia): every alert goes to the bank's one card, whatever digits it shows.
+        if (p.bank != null && TransactionParser.isSingleCardAlert(rawText, p)) return getOrCreateAccount(p.bank, "", kind, null)
         val last4 = p.accountLast4 ?: run {
             val bankName = p.bank!!
             val numbered = accounts.findNumbered(bankName, kind)

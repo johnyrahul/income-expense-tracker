@@ -200,6 +200,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("duplicate_repair_version", 0)
         set(v) = prefs.edit { putInt("duplicate_repair_version", v) }
 
+    /** Which one-time clean-up of detected accounts this phone has done (see Maintenance). */
+    var accountRepairVersion: Int
+        get() = prefs.getInt("account_repair_version", 0)
+        set(v) = prefs.edit { putInt("account_repair_version", v) }
+
     var smsRepairVersion: Int
         get() = prefs.getInt("sms_repair_version", 0)
         set(v) = prefs.edit { putInt("sms_repair_version", v) }
