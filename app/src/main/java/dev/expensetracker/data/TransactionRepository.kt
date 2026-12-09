@@ -90,7 +90,7 @@ class TransactionRepository(private val db: AppDatabase) {
         if (parsed.amountPaise != t.amountPaise) return@withTransaction false
         val merchant = if (t.merchantSet || FundOrders.namesAFund(t.merchant)) t.merchant
             else allottedFund(t) ?: parsed.merchant?.takeIf { it.isNotBlank() } ?: t.merchant
-        val (category, confident) = categorize(parsed.copy(merchant = merchant), text)
+        val (category, confident) = categorize(parsed.copy(merchant = merchant), text, t.accountId?.let { accounts.get(it) })
         val recategorize = t.needsReview || t.merchant.isBlank()
         txns.update(
             t.copy(
@@ -153,7 +153,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 }
                 return@withTransaction false
             }
-            val (category, confident) = categorize(parsed, text)
+            val (category, confident) = categorize(parsed, text, account)
             // A fund purchase already recorded from its units-allocated email: the same payment.
             if (account != null && parsed.type == TxnType.DEBIT && category == MonthOverview.INVESTMENTS) {
                 allotmentPaidBy(parsed.amountPaise, timestamp, text)?.let { a ->
@@ -427,13 +427,29 @@ class TransactionRepository(private val db: AppDatabase) {
         return true
     }
 
+    /**
+     * Sets (or clears, with null) the category every spend on [account] gets. Its spends the user
+     * hasn't categorised themselves move to that category and leave the review queue.
+     */
+    suspend fun setDefaultCategory(account: Account, category: String?) = db.withTransaction {
+        val fresh = accounts.get(account.id) ?: return@withTransaction
+        val value = category?.trim()?.takeIf { it.isNotEmpty() }
+        accounts.update(fresh.copy(defaultCategory = value))
+        if (value == null) return@withTransaction
+        txns.getSpendsOn(account.id)
+            .filter { !it.userSet && it.category !in Categorizer.NON_SPEND_CATEGORIES && (it.category != value || it.needsReview) }
+            .forEach { txns.update(it.copy(category = value, needsReview = false)) }
+    }
+
     suspend fun setSavings(account: Account, savings: Boolean) = db.withTransaction {
         val fresh = accounts.get(account.id) ?: return@withTransaction
         accounts.update(fresh.copy(isSavings = savings))
         if (savings) txns.getIncomeOn(account.id).forEach { t -> txns.get(t.id)?.let { linkSelfTransfer(it) } }
     }
 
-    private suspend fun categorize(parsed: ParsedTransaction, text: String): Pair<String, Boolean> {
+    private suspend fun categorize(parsed: ParsedTransaction, text: String, account: Account? = null): Pair<String, Boolean> {
+        // The user said every spend on this account is one category (a fuel card's spends are Fuel).
+        account?.defaultCategory?.takeIf { parsed.type == TxnType.DEBIT && !parsed.isCardBillPayment }?.let { return it to true }
         Categorizer.merchantKey(parsed.merchant)?.let { key ->
             rules.get(key)?.let { return it.category to true }
         }
@@ -654,7 +670,7 @@ class TransactionRepository(private val db: AppDatabase) {
                 mode = p.mode.name,
                 merchant = merchant,
             )
-            val (category, confident) = categorize(p, t.rawText)
+            val (category, confident) = categorize(p, t.rawText, account)
             // Pairings found by matching both sides (self transfers, card bills) are kept, except a
             // card spend that was paired as a transfer.
             val cardSpendAsTransfer = account?.kind == AccountKinds.CREDIT_CARD && p.type == TxnType.DEBIT &&

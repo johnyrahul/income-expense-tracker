@@ -447,8 +447,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** Saves the edit-account dialog: name and savings flag, one after the other. */
-    fun editAccount(account: Account, name: String, savings: Boolean) = runBusy {
+    fun editAccount(account: Account, name: String, savings: Boolean, defaultCategory: String? = account.defaultCategory) = runBusy {
         if (name.isNotBlank() && name != account.name) repo.renameAccount(account, name)
+        if (defaultCategory != account.defaultCategory) {
+            repo.setDefaultCategory(account, defaultCategory)
+            _message.value = defaultCategory?.let { "Every spend on ${account.name} is now $it" }
+                ?: "Spends on ${account.name} are categorised one by one again"
+        }
         if (savings == account.isSavings) return@runBusy
         repo.setSavings(account, savings)
         _message.value = if (savings) {

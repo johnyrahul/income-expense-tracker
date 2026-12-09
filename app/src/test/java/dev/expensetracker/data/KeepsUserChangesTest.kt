@@ -219,4 +219,29 @@ class KeepsUserChangesTest {
         assertFalse(repo.ingestMessage(addOnAlert, "cards@federalbank.co.in", t0 + 5_000, Sources.EMAIL, second.sourceKey, ignoreRead = true))
         assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
     }
+
+    @Test fun cardDefaultCategoryAppliesButKeepsUserChoices() = runBlocking {
+        fun spend(ref: String, at: String) = "Rs.1,499.00 spent on HDFC Bank Card x9876 at $at on 2026-12-0$ref:18:22:10. Avl Lmt: Rs.85,000.00. Not you? Call 18002586161"
+        assertTrue(repo.ingestMessage(spend("2", "AMAZON PAY INDIA"), "alerts@hdfcbank.net", t0, Sources.EMAIL, "email:<card-1>"))
+        assertTrue(repo.ingestMessage(spend("3", "SOME SHOP"), "alerts@hdfcbank.net", t0 + day, Sources.EMAIL, "email:<card-2>"))
+        val txns = db.txnDao()
+        val mine = txns.getBySourceKey("email:<card-1>")!!
+        repo.setCategory(mine.id, "Shopping", rememberForMerchant = false)
+        val card = db.accountDao().getAll().single { it.last4 == "9876" }
+
+        repo.setDefaultCategory(card, "Fuel")
+        assertEquals("Shopping", txns.getBySourceKey("email:<card-1>")!!.category)
+        val other = txns.getBySourceKey("email:<card-2>")!!
+        assertEquals("Fuel", other.category)
+        assertFalse(other.needsReview)
+
+        // A new spend gets it; an update's repair keeps it and the user's own choice.
+        assertTrue(repo.ingestMessage(spend("4", "ANOTHER SHOP"), "alerts@hdfcbank.net", t0 + 2 * day, Sources.EMAIL, "email:<card-3>"))
+        assertEquals("Fuel", txns.getBySourceKey("email:<card-3>")!!.category)
+        repo.repairEmailTransactions()
+        assertEquals("Shopping", txns.getBySourceKey("email:<card-1>")!!.category)
+        assertEquals("Fuel", txns.getBySourceKey("email:<card-2>")!!.category)
+        assertEquals("Fuel", txns.getBySourceKey("email:<card-3>")!!.category)
+        assertEquals("Fuel", db.accountDao().get(card.id)!!.defaultCategory)
+    }
 }

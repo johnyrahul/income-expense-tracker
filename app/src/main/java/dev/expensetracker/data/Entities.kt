@@ -49,6 +49,11 @@ data class Account(
     @ColumnInfo(defaultValue = "0") val isSavings: Boolean = false,
     /** One of [Ownership]. */
     @ColumnInfo(defaultValue = "0") val ownership: Int = Ownership.UNKNOWN,
+    /**
+     * The category every spend on this account gets, set by the user (e.g. Fuel for a fuel
+     * co-branded credit card): no guessing and no review. Null = categorise each spend.
+     */
+    val defaultCategory: String? = null,
 )
 
 @Entity(
