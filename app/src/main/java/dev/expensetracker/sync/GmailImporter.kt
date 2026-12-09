@@ -22,6 +22,7 @@ import javax.mail.AuthenticationFailedException
 import javax.mail.FetchProfile
 import javax.mail.Folder
 import javax.mail.FolderClosedException
+import javax.mail.FolderNotFoundException
 import javax.mail.Message
 import javax.mail.MessagingException
 import javax.mail.Multipart
@@ -197,13 +198,37 @@ class GmailImporter(
             // Platform emails read before they were understood: read once more, even though read.
             val reread = HashSet<String>()
             val scanPlatforms = account.platformScanVersion < PLATFORM_SCAN_VERSION
-            withRetries("search") { withMailbox(address, password) { folder ->
+            // Emails a one-time pass reads again whose text is already on the phone: no download.
+            val local = ArrayList<String>()
+            // Where All Mail stood when this pass started; saved once the pass is complete.
+            var seenValidity = 0L
+            var seenNext = 0L
+            // With no one-time pass due, ask only for emails added since the last complete pass.
+            val incremental = account.lastScan > 0 && account.uidValidity > 0 && account.uidNext > 0 &&
+                !refreshBodies && !scanStatements && !scanPlatforms
+            withRetries("search") { withMailbox(account, password) { folder ->
                 show(stage("Looking for bank alert emails…"))
                 pending.clear()
                 refresh.clear()
                 statementOnly.clear()
+                reread.clear()
+                local.clear()
                 scanned = 0
-                val found = folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
+                seenValidity = folder.uidValidity
+                seenNext = folder.uidNext
+                val found = when {
+                    incremental && seenValidity == account.uidValidity && seenNext > 0 -> {
+                        if (seenNext <= account.uidNext) {
+                            emptyArray<Message>()
+                        } else {
+                            // "UID n:*" also returns the newest email when none is that new: filter.
+                            val added = folder.getMessagesByUID(account.uidNext, UIDFolder.LASTUID)
+                                .filterNotNull().filter { folder.getUID(it) >= account.uidNext }.toTypedArray()
+                            if (added.isEmpty()) emptyArray<Message>() else folder.search(alertTerm(), added)
+                        }
+                    }
+                    else -> folder.search(AndTerm(ReceivedDateTerm(ComparisonTerm.GE, Date(since)), alertTerm()))
+                }
                 folder.fetch(found, FetchProfile().apply {
                     add(UIDFolder.FetchProfileItem.UID)
                     add("Message-ID")
@@ -232,8 +257,8 @@ class GmailImporter(
                     for (msg in candidates) {
                         val key = "email:" + messageKey(msg, folder)
                         if (key in queued || repo.statementKnown(key) || repo.isTransaction(key)) continue
-                        pending += uids.getUID(msg) to key
                         statementOnly += key
+                        if (repo.storedEmail(key) != null) local += key else pending += uids.getUID(msg) to key
                     }
                     Log.i(TAG, "statement pass: ${statementOnly.size} past emails to check")
                 }
@@ -248,23 +273,34 @@ class GmailImporter(
                     val queued = pending.map { it.second }.toHashSet()
                     for (msg in candidates) {
                         val key = "email:" + messageKey(msg, folder)
-                        if (key in queued || repo.messageAlreadyImported(key, ignoreRead = true)) continue
-                        pending += uids.getUID(msg) to key
+                        if (key in queued || key in statementOnly || repo.messageAlreadyImported(key, ignoreRead = true)) continue
                         reread += key
+                        if (repo.storedEmail(key) != null) local += key else pending += uids.getUID(msg) to key
                     }
                     Log.i(TAG, "platform pass: ${reread.size} past emails to check")
                 }
             } }
             account.needsSignIn = false
-            Log.i(TAG, "found $scanned alert emails, ${pending.size} new")
+            Log.i(TAG, "found $scanned alert emails${if (incremental) " (new since last sync)" else ""}, ${pending.size} to download, ${local.size} to re-read from the phone")
 
-            // 2. Download and parse the new ones in small batches. If Gmail drops the connection,
+            // 2. One-time passes over emails whose text is on the phone: no download needed.
+            for ((n, chunk) in local.chunked(BATCH).withIndex()) {
+                show(stage("Reading saved emails"), n * BATCH, local.size)
+                val emails = chunk.mapNotNull { key -> repo.storedEmail(key)?.let { key to EmailText(it.subject.orEmpty(), it.sender, it.receivedAt, it.body.orEmpty()) } }
+                repo.inTransaction {
+                    for ((key, e) in emails) {
+                        if (process(e, key, statementOnly = key in statementOnly, reread = key in reread)) added++
+                    }
+                }
+            }
+
+            // 3. Download and parse the new ones in small batches. If Gmail drops the connection,
             //    log in again and carry on from the batch that failed.
             var reconnects = 0
             var next = 0
             while (next < pending.size) {
                 try {
-                    withMailbox(address, password) { folder ->
+                    withMailbox(account, password) { folder ->
                         while (next < pending.size) {
                             val batch = pending.subList(next, minOf(next + BATCH, pending.size))
                             val keys = batch.toMap()
@@ -275,10 +311,18 @@ class GmailImporter(
                                 add(FetchProfile.Item.ENVELOPE)
                                 add(FetchProfile.Item.CONTENT_INFO)
                             })
+                            // Download the batch first, then store it in one database transaction,
+                            // so open screens update once per batch rather than once per email.
+                            val emails = ArrayList<Pair<String, EmailText>>(msgs.size)
                             for ((i, msg) in msgs.withIndex()) {
                                 show(stage("Reading emails"), next + i + 1, pending.size)
                                 val key = keys[folder.getUID(msg)] ?: continue
-                                if (ingest(msg, key, refresh = key in refresh, statementOnly = key in statementOnly, reread = key in reread)) added++
+                                emails += key to read(msg)
+                            }
+                            repo.inTransaction {
+                                for ((key, e) in emails) {
+                                    if (process(e, key, refresh = key in refresh, statementOnly = key in statementOnly, reread = key in reread)) added++
+                                }
                             }
                             next += batch.size
                         }
@@ -294,6 +338,10 @@ class GmailImporter(
             }
             // Only a complete pass moves the window on, so nothing is skipped for good.
             account.lastScan = startedAt
+            if (seenValidity > 0 && seenNext > 0) {
+                account.uidValidity = seenValidity
+                account.uidNext = seenNext
+            }
             if (scanStatements) account.statementScanVersion = STATEMENT_SCAN_VERSION
             if (scanPlatforms) account.platformScanVersion = PLATFORM_SCAN_VERSION
             if (refreshBodies) Log.i(TAG, "re-read ${refresh.size} emails stored without their body")
@@ -314,11 +362,10 @@ class GmailImporter(
     }
 
     /** Logs in, opens All Mail read-only, runs [block], and always closes the connection. */
-    private suspend fun <T> withMailbox(address: String, password: String, block: suspend (IMAPFolder) -> T): T {
-        val store = connect(address, password)
+    private suspend fun <T> withMailbox(account: Settings.GmailAccount, password: String, block: suspend (IMAPFolder) -> T): T {
+        val store = connect(account.address, password)
         try {
-            val folder = allMail(store) as IMAPFolder
-            folder.open(Folder.READ_ONLY)
+            val folder = openAllMail(store, account)
             try {
                 return block(folder)
             } finally {
@@ -376,6 +423,24 @@ class GmailImporter(
      * Gmail's "All Mail" folder, so alerts that filters skip the inbox for are found too. Its
      * name depends on the account's language, so it is found by its \All flag.
      */
+    private fun openAllMail(store: Store, account: Settings.GmailAccount): IMAPFolder {
+        // The folder's name is remembered, which saves listing every folder on each login.
+        val known = account.allMailFolder
+        if (known.isNotEmpty()) {
+            val f = store.getFolder(known) as IMAPFolder
+            try {
+                f.open(Folder.READ_ONLY)
+                return f
+            } catch (e: FolderNotFoundException) {
+                account.allMailFolder = ""
+            }
+        }
+        val f = allMail(store) as IMAPFolder
+        f.open(Folder.READ_ONLY)
+        if (f.fullName != "INBOX") account.allMailFolder = f.fullName
+        return f
+    }
+
     private fun allMail(store: Store): Folder {
         val all = store.defaultFolder.list("*").firstOrNull { f ->
             (f as? IMAPFolder)?.attributes?.any { it.equals("\\All", ignoreCase = true) } == true
@@ -387,7 +452,11 @@ class GmailImporter(
         msg.getHeader("Message-ID")?.firstOrNull()?.trim()
             ?: "uid:${(folder as? UIDFolder)?.getUID(msg)}:${msg.receivedDate?.time}"
 
-    private suspend fun ingest(msg: Message, key: String, refresh: Boolean = false, statementOnly: Boolean = false, reread: Boolean = false): Boolean {
+    /** An email's subject, sender, time and body text (whitespace squeezed), as kept on the phone. */
+    private data class EmailText(val subject: String, val from: String?, val time: Long, val body: String)
+
+    /** Downloads an email's text. */
+    private fun read(msg: Message): EmailText {
         val from = (msg.from?.firstOrNull() as? InternetAddress)?.address
         val body = try {
             extractText(msg)
@@ -402,27 +471,38 @@ class GmailImporter(
             // Say which kind of email this was (structure only, no content) so it can be fixed.
             Log.w(TAG, "no body text in an email from ${from?.substringAfter('@')}: ${structure(msg)}")
         }
+        val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
+        return EmailText(msg.subject.orEmpty(), from, time, squeeze(body).take(STORED_BODY_CHARS))
+    }
+
+    /**
+     * Parses and stores an email's text, and keeps the text so a later pass can read it again
+     * without downloading it. Returns true when it added a transaction.
+     */
+    private suspend fun process(e: EmailText, key: String, refresh: Boolean = false, statementOnly: Boolean = false, reread: Boolean = false): Boolean {
+        val from = e.from
         // Alert details are near the top; footers often carry promo text that confuses parsing.
         // Some banks (e.g. DCB) put a long disclaimer first, so keep a fair amount.
         // Some plain-text parts (Axis UPI alerts) start with ~1,500 characters of blank lines: squeeze
         // whitespace first, or the cut keeps none of the alert.
         // Platform order emails list the amount after a long table (Wint Wealth): keep more of them.
         val keep = if (from != null && PLATFORM_SENDERS.any { from.contains(it, ignoreCase = true) }) PLATFORM_BODY_CHARS else BODY_CHARS
-        val text = "${msg.subject.orEmpty()}. ${body.replace(Regex("\\s+"), " ").trim().take(keep)}"
-        val time = (msg.receivedDate ?: msg.sentDate ?: Date()).time
+        val text = "${e.subject}. ${e.body.take(keep)}"
+        val time = e.time
         if (refresh) {
             val updated = repo.refreshEmailText(key, text, from)
-            Log.i(TAG, "re-read email ${if (updated) "updated" else "unchanged"} (body ${body.length} chars)")
+            Log.i(TAG, "re-read email ${if (updated) "updated" else "unchanged"} (body ${e.body.length} chars)")
+            repo.saveEmailRead(key, e.subject, from, time, e.body)
             return false
         }
         // A card statement is recorded as a bill, never as a transaction.
         if (repo.ingestStatement(text, from, time, key) || statementOnly) {
-            repo.markEmailRead(key)
+            repo.saveEmailRead(key, e.subject, from, time, e.body)
             return false
         }
         val added = repo.ingestMessage(text, from, time, Sources.EMAIL, key, ignoreRead = reread)
         // Read once: a later sync (or one resuming after a dropped connection) skips it.
-        repo.markEmailRead(key)
+        repo.saveEmailRead(key, e.subject, from, time, e.body)
         return added
     }
 
@@ -448,6 +528,15 @@ class GmailImporter(
         /** Body characters kept for parsing. */
         private const val BODY_CHARS = 1500
         private const val PLATFORM_BODY_CHARS = 4000
+        /**
+         * Body characters kept on the phone for each email read, so a parser fix can read it again
+         * without downloading it. More than the parser uses, in case a later fix needs more.
+         */
+        internal const val STORED_BODY_CHARS = 8000
+
+        /** Runs of whitespace become one space (some alerts start with ~1,500 blank characters). */
+        internal fun squeeze(body: String) = body.replace(WHITESPACE, " ").trim()
+        private val WHITESPACE = Regex("\\s+")
         /** How long to wait before each new login after Gmail drops the connection. */
         private val RECONNECT_WAITS_SECONDS = listOf(2L, 5L, 10L, 20L, 30L, 60L)
         /** Bump to make every phone read its whole Gmail window again once. */
@@ -461,6 +550,9 @@ class GmailImporter(
         private val syncLock = Mutex()
         @Volatile private var lastResult: Result? = null
         @Volatile private var lastFinishedAt = 0L
+        /** True while a sync is running in this process. */
+        val isSyncing: Boolean get() = syncLock.isLocked
+
         /** The result of the last sync in this process, or null. */
         val lastSyncResult: Result? get() = lastResult
         private val _progress = MutableStateFlow<Progress?>(null)

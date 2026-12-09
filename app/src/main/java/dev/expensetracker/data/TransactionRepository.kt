@@ -115,6 +115,19 @@ class TransactionRepository(
     /** Remembers that an email was downloaded and parsed, so it is never downloaded again. */
     suspend fun markEmailRead(sourceKey: String) = txns.markRead(ReadEmail(sourceKey, System.currentTimeMillis()))
 
+    /**
+     * Remembers that an email was read, with its text, so later passes after a parser fix can
+     * read it again from here instead of downloading it.
+     */
+    suspend fun saveEmailRead(sourceKey: String, subject: String, sender: String?, receivedAt: Long, body: String) =
+        txns.saveRead(ReadEmail(sourceKey, now(), subject, sender, receivedAt, body))
+
+    /** An email read before, with its text, or null when it was never read or its text wasn't kept. */
+    suspend fun storedEmail(sourceKey: String): ReadEmail? = txns.getRead(sourceKey)?.takeIf { it.body != null }
+
+    /** Runs [block] as one database transaction, so the screens update once for the whole batch. */
+    suspend fun <T> inTransaction(block: suspend () -> T): T = db.withTransaction { block() }
+
     /** Forgets which emails were read, so the next sync parses them all again (parser upgrades). */
     suspend fun forgetReadEmails() = txns.clearRead()
 
