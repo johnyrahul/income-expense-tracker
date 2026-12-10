@@ -229,6 +229,16 @@ class Settings(context: Context) {
         get() = prefs.getStringSet("budget_alerts_sent", emptySet())!!.toSet()
         set(v) = prefs.edit { putStringSet("budget_alerts_sent", v) }
 
+    /** Smart suggestions from the phone's on-device AI (Gemini Nano). On by default; hidden where unsupported. */
+    var smartSuggestionsEnabled: Boolean
+        get() = prefs.getBoolean("smart_suggestions_enabled", true)
+        set(v) = prefs.edit { putBoolean("smart_suggestions_enabled", v) }
+
+    /** The newest transaction id when smart suggestions first ran: only later ones are checked. -1 = not run yet. */
+    var aiFirstTxnId: Long
+        get() = prefs.getLong("ai_first_txn_id", -1)
+        set(v) = prefs.edit { putLong("ai_first_txn_id", v) }
+
     /** Ask for the phone's fingerprint, face or screen lock when opening the app. Off by default. */
     var appLockEnabled: Boolean
         get() = prefs.getBoolean("app_lock_enabled", false)

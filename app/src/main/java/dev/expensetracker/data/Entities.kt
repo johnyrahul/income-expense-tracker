@@ -200,3 +200,34 @@ data class CardStatement(
 ) {
     val total: Long? get() = userTotalPaise ?: totalDuePaise
 }
+
+/**
+ * What the on-device AI said about a transaction. It only ever suggests: the user decides.
+ *
+ * [held] = it looked like an offer, ad or reminder rather than a real payment, so it is left out
+ * of every total and waits in Needs review until the user taps "It's real" (held = false, kept)
+ * or "Not a transaction" (the transaction is deleted and never imported again).
+ * [category] is a suggested category, shown until the user accepts or dismisses it ([settled]).
+ */
+@Entity(
+    tableName = "ai_checks",
+    foreignKeys = [ForeignKey(entity = Txn::class, parentColumns = ["id"], childColumns = ["txnId"], onDelete = ForeignKey.CASCADE)],
+)
+data class AiCheck(
+    @PrimaryKey val txnId: Long,
+    /** One of [AiVerdicts]. */
+    val verdict: String,
+    /** One line on why, from the model. */
+    val reason: String,
+    val category: String? = null,
+    @ColumnInfo(defaultValue = "0") val held: Boolean = false,
+    /** The user answered the suggestion (accepted, dismissed or said it's real). */
+    @ColumnInfo(defaultValue = "0") val settled: Boolean = false,
+    val checkedAt: Long,
+)
+
+object AiVerdicts {
+    const val REAL = "REAL"
+    const val OFFER = "OFFER"
+    const val UNSURE = "UNSURE"
+}

@@ -36,6 +36,14 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   the payment, or mark it paid yourself. When the email has no amount (it's only in the PDF), you
   can enter it. Reminders 3 days before and on the due day (Settings). The Overview shows
   "Card bills: N paid · M due".
+- **Smart suggestions (on-device AI)**: on phones with Gemini Nano (Android AICore, e.g. Galaxy
+  S25, Pixel 9/10), new email income and anything over ₹25,000 is checked: an offer, loan pitch or
+  reminder that was read as a payment is held out of the totals in Needs review until you tap
+  "It's real" or "Not a transaction" (deleted, never re-imported). When the rules aren't sure of a
+  category, the AI suggests one with one-tap Accept. "Ask AI" on any transaction runs both checks
+  on demand. It only suggests; nothing is applied on its own and nothing leaves the phone. It runs
+  only while the app is open, a few transactions at a time, never over old history. Settings >
+  Smart suggestions turns it off and shows whether the model is ready.
 - **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
 - **App lock**: Settings > App lock asks for your fingerprint, face or the phone's screen lock (PIN,
   pattern or password) when the app opens, and again after 1 minute away (or immediately, or 5

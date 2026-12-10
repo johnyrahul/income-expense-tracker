@@ -57,7 +57,10 @@ interface AccountDao {
 @Dao
 interface TxnDao {
     @Transaction
-    @Query("SELECT * FROM transactions WHERE timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC")
+    @Query(
+        """SELECT * FROM transactions WHERE timestamp >= :from AND timestamp < :to
+           AND id NOT IN (SELECT txnId FROM ai_checks WHERE held = 1) ORDER BY timestamp DESC"""
+    )
     fun observeBetween(from: Long, to: Long): Flow<List<TxnWithAccount>>
 
     @Transaction
@@ -253,4 +256,40 @@ interface StatementDao {
     @Transaction
     @Query("SELECT * FROM transactions WHERE category = :cardBill AND timestamp >= :since ORDER BY timestamp")
     suspend fun getCardPayments(cardBill: String, since: Long): List<TxnWithAccount>
+}
+
+@Dao
+interface AiCheckDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(check: AiCheck)
+
+    @Query("SELECT * FROM ai_checks WHERE txnId = :txnId")
+    suspend fun get(txnId: Long): AiCheck?
+
+    @Query("SELECT * FROM ai_checks WHERE txnId = :txnId")
+    fun observe(txnId: Long): Flow<AiCheck?>
+
+    @Query("SELECT * FROM ai_checks WHERE settled = 0")
+    fun observeOpen(): Flow<List<AiCheck>>
+
+    /** Transactions held back as a likely offer, waiting for the user. */
+    @Transaction
+    @Query(
+        """SELECT * FROM transactions WHERE timestamp >= :from AND timestamp < :to
+           AND id IN (SELECT txnId FROM ai_checks WHERE held = 1) ORDER BY timestamp DESC"""
+    )
+    fun observeHeldBetween(from: Long, to: Long): Flow<List<TxnWithAccount>>
+
+    @Query("UPDATE ai_checks SET held = 0, settled = 1 WHERE txnId = :txnId")
+    suspend fun settle(txnId: Long)
+
+    /** Email transactions added after [afterId] that were never checked, newest first. */
+    @Query(
+        """SELECT * FROM transactions WHERE id > :afterId AND source = 'EMAIL' AND userSet = 0
+           AND id NOT IN (SELECT txnId FROM ai_checks) ORDER BY id DESC LIMIT :limit"""
+    )
+    suspend fun unchecked(afterId: Long, limit: Int): List<Txn>
+
+    @Query("SELECT COALESCE(MAX(id), 0) FROM transactions")
+    suspend fun maxTxnId(): Long
 }
