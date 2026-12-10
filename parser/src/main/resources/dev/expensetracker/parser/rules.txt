@@ -173,6 +173,13 @@ verification code
 \bnon-maintenance charges\b
 # Card loan offers ("Loan Facility Reminder. Rs. 294000 loan option available").
 \bloan (facility|option|benefit|offer)\b|\bloan amount of\b.{0,60}\bavailable\b
+# Loan and credit-limit offers ("Your loan eligibility on Card", "Eligible Loan Amount Rs. 500000",
+# "just unlocked a loan ... get funds credited to your Bank A/C", "Xpress Personal Loan of up to Rs. 2.91 Lacs").
+\bloan eligibility\b|\beligible loan\b|\bunlocked (a|your) loan\b|\b(higher|new|earlier|increased) eligibility\b
+\bpersonal loan\b.{0,40}\b(up ?to|today|is available)\b|\binstant (funds|disbursal)\b|\bneed funds\b
+\blimited (period|time) offer\b|\boffer (is )?valid till\b|\boffer ends\b|\bcheck (your )?offer\b|\bhigher (credit )?limit\b
+# Unfilled mail-merge fields ("Rs. {{LOANAMT}}"): only marketing mailers have them.
+\{\{\s*[A-Za-z_]+\s*\}\}
 # Promos ("zero processing fee ... ₹399 saved"), milestone vouchers and gift cards.
 \b(zero|0) processing fee\b|\bprocessing fee is on us\b|\bgift (voucher|card|code)\b|\bmilestone\b
 # Spend-target offers ("Enjoy bonus 4000 YES Rewardz on spending minimum of INR 82000 using your Card").

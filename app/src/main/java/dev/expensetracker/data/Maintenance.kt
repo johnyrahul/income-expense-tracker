@@ -41,7 +41,7 @@ class Maintenance(private val repository: TransactionRepository, private val set
     companion object {
         private const val TAG = "ExpenseTracker"
         /** Bump to re-run [repairEmailTransactions] once after parser fixes. */
-        const val EMAIL_REPAIR_VERSION = 8
+        const val EMAIL_REPAIR_VERSION = 9
         /** Bump to merge Gmail transactions stored twice once more, after matching improves. */
         const val DUPLICATE_REPAIR_VERSION = 3
         /** Bump to merge numbered entries of one-card products (Scapia) into their card once more. */

@@ -37,6 +37,37 @@ class EmailAlertsTest {
         ))
     }
 
+    @Test fun loanAndLimitOffersAreIgnored() {
+        val sender = "information@mailers.hdfcbank.bank.in"
+        listOf(
+            // Read as a ₹5 lakh credit filed under Interest ("funds credited to your Bank A/C", "Interest Rate").
+            "Your loan eligibility on Card xx1234. Rs. 500000 based on your repayment history ---- To view this message in HTML format, " +
+                "click here ---- Unlock Your Highest Eligible Loan Amount! Dear Rahul Your HDFC Bank Credit Card just unlocked a loan - reserved " +
+                "exclusively for the most loyal customers. Check, confirm & get funds credited to your Bank A/C in seconds! Loan Amount " +
+                "Interest Rate Processing Fee Rs. 5,00,000 0.96% p.m Rs. 1799",
+            "Credit Card xx1234: View Loan on Card Details. Rs. 500000 available at 0.96% p.m. ---- Rs. 2201 EMI Per Lakh, Per Month " +
+                "View Details > Eligible Loan Amount Rs. 500000 ROI 0.96% per month Flat Processing Fee | Easy Pre-Closure | Instant Disbursal",
+            "Card xx1234: Zero Processing Fee Loan Update. Rs. 500000 Loan @ Rs. 0 fee on your credit card ---- Limited Period Offer !! " +
+                "Dear Customer, Avail HDFC Bank Loan on Credit Card with no extra charges, valid till 30 th Nov 2026.",
+            "A/c No.xx1234 Update: 10 second loan disbursement facility now available. Get your HDFC Bank Xpress Personal Loan today! ---- " +
+                "Rates dropped | Limited Period Offer Dear Rahul, we have reduced our rates on your Xpress Personal Loan of up to Rs. 2.91 Lacs.",
+            "A/C No. xx1234 : Important Update on Your Loan. Get up to Rs. {{LOANAMT}} at reduced rates >> ---- Dear {{FIRST_NAME}}, " +
+                "Here's an update on your HDFC Bank A/c {{ACCT_LAST4_DIGIT}}",
+            "A/c xx1234: Congratulations! Loan Limit Boosted to ₹2.63 Lacs. Your Pre-approved Xpress Loan jumps from ₹2.08 Lacs → ₹2.63 Lacs",
+            "Card xx1234: Higher Loan Eligibility Update. Rate starts at 0.96% p.m. ---- Check Your Offer >> Warm regards, HDFC Bank",
+            "A/C No. xx1234: Pre-approved Loan Facility Details. Account Update ---- NEED FUNDS? PICK UP YOUR PHONE! Get funds in just 3 steps",
+        ).forEach { assertNull(it, TransactionParser.parse(it, sender)) }
+    }
+
+    @Test fun banksMarketingMailersAreIgnored() {
+        // Whatever the wording: a bank's marketing address never sends transaction alerts.
+        val text = "Rahul, a ₹750 voucher for Diwali treats. Shop with EASYEMI on HDFC Bank Credit Card xx 1234"
+        assertNull(TransactionParser.parse(text, "information@mailers.hdfcbank.bank.in"))
+        assertNull(TransactionParser.parse("Rs. 500 credited to your account on referral", "no-reply@offers.scapia.cards"))
+        // The banks' alert addresses are still read.
+        assertTrue(TransactionParser.parse("Rs. 500 credited to your HDFC Bank A/c XX1234 from ACME on 01-12-26", "alerts@hdfcbank.net") != null)
+    }
+
     @Test fun emiProcessingFeePromoIsIgnored() {
         assertNull(TransactionParser.parse(
             "Every EMI = 0 Processing Fee 🤑. 96 The processing fee is on us for all your EMIs, valid till 15th November " +

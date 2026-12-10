@@ -124,6 +124,12 @@ object TransactionParser {
     /** Senders that never report the user's own money moving (EPFO passbook updates). */
     private val NON_TRANSACTION_SENDER = Regex("""(?:^|-)(epfo\w*)(?:-|$)""", RegexOption.IGNORE_CASE)
 
+    /**
+     * Banks' marketing mailers ("information@mailers.hdfcbank.bank.in", "no-reply@offers.scapia.cards"):
+     * loan and card offers, never transaction alerts, which come from the banks' alert addresses.
+     */
+    private val MARKETING_SENDER = Regex("""@(?:[\w-]+\.)*(?:mailers?|offers?|marketing|promos?|promotions|newsletters?)\.""", RegexOption.IGNORE_CASE)
+
     /** DCB's email preamble, which comes before the alert itself. */
     private val EMAIL_DISCLAIMER = Regex("""email disclaimer, please note!.*?without prior information\.?""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
@@ -230,6 +236,7 @@ object TransactionParser {
     fun parse(rawText: String, sender: String? = null): ParsedTransaction? {
         if (sender != null && PAYMENT_APP_SENDER.containsMatchIn(sender)) return null
         if (sender != null && NON_TRANSACTION_SENDER.containsMatchIn(sender)) return null
+        if (sender != null && MARKETING_SENDER.containsMatchIn(sender)) return null
         if (sender != null && AMAZON_PAY_SENDER.containsMatchIn(sender)) return parseAmazonPayBill(rawText)
         val text = stripBoilerplate(rawText)
         if (text.isEmpty()) return null
