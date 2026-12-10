@@ -121,4 +121,16 @@ class SmartCheckerTest {
         assertEquals(0, checker.checkNew())
         assertEquals(0, asked)
     }
+
+    @Test fun acceptingASuggestionRemembersItForThePayee() = runBlocking {
+        repo.ingestMessage(swiggy, "AD-HDFCBK", t0, Sources.EMAIL, "email:<swiggy-1>")
+        val first = db.txnDao().getBySource(Sources.EMAIL).single()
+        repo.acceptAiCategory(first.id, "Shopping")
+        assertEquals("Shopping", db.txnDao().get(first.id)!!.category)
+        // A later payment to the same payee gets it on import.
+        repo.ingestMessage(swiggy.replace("433812345602", "433812345699"), "AD-HDFCBK", t0 + 1000, Sources.EMAIL, "email:<swiggy-2>")
+        val second = db.txnDao().getBySource(Sources.EMAIL).single { it.id != first.id }
+        assertEquals("Shopping", second.category)
+        assertFalse(second.needsReview)
+    }
 }

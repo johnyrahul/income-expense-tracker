@@ -74,6 +74,11 @@ fun AiCategoryHint(category: String, reason: String, onAccept: () -> Unit, onDis
             if (reason.isNotBlank()) {
                 Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Text(
+                "Accept also uses it for future payments to this payee.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         TextButton(onClick = onDismiss) { Text("Dismiss") }
         FilledTonalButton(onClick = onAccept, modifier = Modifier.testTag("acceptAiCategory")) { Text("Accept") }
@@ -102,7 +107,16 @@ fun AskAiSection(vm: MainViewModel, t: Txn, check: AiCheck?, onDeleted: () -> Un
                     )
                 }
                 if (open.reason.isNotBlank()) Text(open.reason, style = MaterialTheme.typography.bodySmall)
-                open.category?.let { Text("Suggested category: $it", style = MaterialTheme.typography.bodyMedium) }
+                open.category?.let {
+                    Text("Suggested category: $it", style = MaterialTheme.typography.bodyMedium)
+                    if (t.merchant.isNotBlank()) {
+                        Text(
+                            "Apply also uses it for future \"${t.merchant}\" payments.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (open.verdict == AiVerdicts.OFFER) {
                         FilledTonalButton(onClick = { vm.delete(t.id); onDeleted() }, modifier = Modifier.testTag("notATransaction")) {

@@ -51,9 +51,12 @@ class TransactionRepository(
     /** "It's real": counts it again and keeps it. */
     suspend fun keepAsReal(txnId: Long) = aiChecks.settle(txnId)
 
-    /** Uses the suggested category, as if the user picked it. */
+    /**
+     * Uses the suggested category, as if the user picked it, and remembers it for the payee
+     * (like "Same for this merchant"), so their future payments get it without asking.
+     */
     suspend fun acceptAiCategory(txnId: Long, category: String) {
-        setCategory(txnId, category, false)
+        setCategory(txnId, category, true)
         aiChecks.settle(txnId)
     }
 
