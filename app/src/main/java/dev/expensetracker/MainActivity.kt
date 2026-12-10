@@ -29,6 +29,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.ui.AddScreen
+import dev.expensetracker.ui.AskScreen
+import dev.expensetracker.ui.VoiceEntryScreen
 import dev.expensetracker.ui.DetailScreen
 import dev.expensetracker.ui.MainViewModel
 import dev.expensetracker.ui.ReviewScreen
