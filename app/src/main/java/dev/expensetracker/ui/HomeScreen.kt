@@ -527,7 +527,7 @@ private fun filterNote(v: TxnListView): String? = when (v.filter) {
         v.paidWith != PaidWith.ALL || v.account != null -> "After refunds and cashback."
         else -> "After refunds and cashback. Investments are under Invested."
     }
-    TxnFilter.INCOME -> "Salary and dividends only. Other money received is under Transfers; refunds and cashback reduce Spent."
+    TxnFilter.INCOME -> "Salary, dividends and interest, plus credits you tagged yourself. Other money received is under Transfers; refunds and cashback reduce Spent."
     TxnFilter.INVESTED -> "Investments, plus money put into accounts you marked as savings."
     TxnFilter.TRANSFERS -> "Between your own accounts, money lent or paid back, credit card bills, and money received that isn't salary or a dividend. Not counted as income or spending."
     TxnFilter.REVIEW -> "Only the month shown above. Tap one to set its category."
