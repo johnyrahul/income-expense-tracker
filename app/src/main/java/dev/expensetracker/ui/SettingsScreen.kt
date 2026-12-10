@@ -498,7 +498,9 @@ private fun SmartSuggestionsSection(vm: MainViewModel) {
     val status by vm.aiStatus.collectAsStateWithLifecycle()
     val lastMillis by vm.aiLastMillis.collectAsStateWithLifecycle()
     val lastError by vm.aiLastError.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(Unit) { dev.expensetracker.ai.OnDeviceModel.refresh() }
+    val download by vm.aiDownload.collectAsStateWithLifecycle()
+    val info by vm.aiModelInfo.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshAi() }
     Section("Smart suggestions (on-device AI)")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -519,10 +521,54 @@ private fun SmartSuggestionsSection(vm: MainViewModel) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("aiStatus"),
     )
+    download?.let { d ->
+        if (d.total > 0) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (d.bytes.toFloat() / d.total).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("aiDownloadProgress"),
+            )
+            Text(
+                "Downloaded ${formatBytes(d.bytes)} of ${formatBytes(d.total)} (${d.bytes * 100 / d.total}%)",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+            Text(
+                if (d.bytes > 0) "Downloaded ${formatBytes(d.bytes)}…" else "Waiting for the phone to start the download…",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    info?.let { m ->
+        val since = java.time.Instant.ofEpochMilli(m.since).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val sinceText = since.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        Text(
+            "Model: ${m.name}" + (if (m.bytes > 0) " · ${formatBytes(m.bytes)}" else ""),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("aiModel"),
+        )
+        Text(
+            if (m.previous.isNotBlank()) "Updated on $sinceText (was ${m.previous})" else "On this phone since $sinceText",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Text(
+        "Android keeps the model up to date by itself (through Google's AICore app). When it changes, the new model and the date show here.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     lastError?.let {
         Text("Last AI error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     if (status == dev.expensetracker.ai.AiStatus.DOWNLOADABLE) {
         androidx.compose.material3.OutlinedButton(onClick = { vm.downloadAiModel() }) { Text("Download the AI model") }
     }
+}
+
+/** "1.2 GB", "350 MB" (decimal units, as Android's storage screens show them). */
+internal fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.2f GB".format(bytes / 1e9)
+    bytes >= 1_000_000 -> "%.0f MB".format(bytes / 1e6)
+    else -> "%.0f KB".format(bytes / 1e3)
 }

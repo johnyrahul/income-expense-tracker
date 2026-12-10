@@ -24,6 +24,7 @@ class ExpenseTrackerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.expensetracker.ai.OnDeviceModel.settings = settings
         CashReminder.createChannel(this)
         CashReminder.schedule(this)
         SyncWorker.schedule(this)
