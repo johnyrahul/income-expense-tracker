@@ -697,6 +697,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val aiStatus: StateFlow<AiStatus> = OnDeviceModel.status
     val aiLastMillis: StateFlow<Long?> = OnDeviceModel.lastMillis
     val aiLastError: StateFlow<String?> = OnDeviceModel.lastError
+    val aiDownload: StateFlow<OnDeviceModel.Download?> = OnDeviceModel.download
+    val aiModelInfo: StateFlow<OnDeviceModel.ModelInfo?> = OnDeviceModel.info
+
+    /** Settings › Smart suggestions opened: re-check the model, and follow a download already running. */
+    fun refreshAi() = viewModelScope.launch {
+        if (OnDeviceModel.refresh() == AiStatus.DOWNLOADING) OnDeviceModel.download()
+    }
     private val _smartSuggestions = MutableStateFlow(settings.smartSuggestionsEnabled)
     val smartSuggestions: StateFlow<Boolean> = _smartSuggestions.asStateFlow()
     fun setSmartSuggestions(on: Boolean) {

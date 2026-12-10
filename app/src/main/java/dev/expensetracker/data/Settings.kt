@@ -239,6 +239,22 @@ class Settings(context: Context) {
         get() = prefs.getLong("ai_first_txn_id", -1)
         set(v) = prefs.edit { putLong("ai_first_txn_id", v) }
 
+    /** The on-device model's name (from AICore) when last seen, and since when; shows when the phone updates it. */
+    var aiModelName: String?
+        get() = prefs.getString("ai_model_name", null)
+        set(v) = prefs.edit { putString("ai_model_name", v) }
+    var aiModelSince: Long
+        get() = prefs.getLong("ai_model_since", 0)
+        set(v) = prefs.edit { putLong("ai_model_since", v) }
+    /** The model it replaced, when the phone updated it ("" = none seen yet). */
+    var aiModelPrevious: String
+        get() = prefs.getString("ai_model_previous", "").orEmpty()
+        set(v) = prefs.edit { putString("ai_model_previous", v) }
+    /** Size of the last model download, in bytes (0 = not downloaded through the app). */
+    var aiModelBytes: Long
+        get() = prefs.getLong("ai_model_bytes", 0)
+        set(v) = prefs.edit { putLong("ai_model_bytes", v) }
+
     /** Ask for the phone's fingerprint, face or screen lock when opening the app. Off by default. */
     var appLockEnabled: Boolean
         get() = prefs.getBoolean("app_lock_enabled", false)
