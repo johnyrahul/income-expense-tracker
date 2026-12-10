@@ -37,6 +37,8 @@ object CashReminder {
     private const val CHANNEL = "cash-reminder"
     private const val WORK = "cash-reminder"
     const val EXTRA_ADD_CASH = "add_cash"
+    /** Opens voice entry ("Speak" on the reminder). */
+    const val EXTRA_VOICE = "voice_entry"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -84,6 +86,19 @@ object CashReminder {
             .setContentTitle("Any cash spends today?")
             .setContentText("Tap to add cash expenses so your monthly total stays complete.")
             .setContentIntent(pi)
+            .apply {
+                // "Speak" opens voice entry, where the phone recognises speech offline.
+                if (dev.expensetracker.ai.OnDeviceSpeech.isAvailable(context) &&
+                    dev.expensetracker.ai.OnDeviceModel.status.value != dev.expensetracker.ai.AiStatus.UNAVAILABLE
+                ) {
+                    val voice = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra(EXTRA_VOICE, true)
+                    }
+                    val vpi = PendingIntent.getActivity(context, 2, voice, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    addAction(0, "Speak", vpi)
+                }
+            }
             .setAutoCancel(true)
             // On the lock screen, show only that there's a reminder, not the amounts.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

@@ -92,6 +92,7 @@ fun HomeScreen(
     onReview: () -> Unit,
     onSettings: () -> Unit,
     onCardBills: () -> Unit = {},
+    onAsk: () -> Unit = {},
 ) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
@@ -194,7 +195,7 @@ fun HomeScreen(
             }
             MonthHeader(month, vm::previousMonth, vm::nextMonth)
             when (tab) {
-                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onCardBills)
+                HomeTab.OVERVIEW -> OverviewTab(vm, onSettings, onCardBills, onAsk)
                 HomeTab.CATEGORIES -> CategoriesTab(vm)
                 HomeTab.TRANSACTIONS -> TransactionsTab(vm, onOpen, onReview)
                 HomeTab.BUDGET -> BudgetTab(vm)
@@ -204,7 +205,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: () -> Unit) {
+private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: () -> Unit, onAsk: () -> Unit) {
     val monthBills by vm.monthBills.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val overview by vm.overview.collectAsStateWithLifecycle()
@@ -213,6 +214,7 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: 
     val reviewCount by vm.reviewCount.collectAsStateWithLifecycle()
     val gmail by vm.gmail.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
+    val showAsk = aiShown(vm)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("overviewTab"),
@@ -230,6 +232,7 @@ private fun OverviewTab(vm: MainViewModel, onSettings: () -> Unit, onCardBills: 
             )
         }
         item { Totals(overview) { vm.openTransactions(it) } }
+        if (showAsk) item { AskBox(onAsk) }
         val moved = overview.totals.movedCount + overview.totals.cardBillCount
         if (moved > 0) {
             item {

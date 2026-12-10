@@ -29,6 +29,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.expensetracker.reminder.CashReminder
 import dev.expensetracker.ui.AddScreen
+import dev.expensetracker.ui.AskScreen
+import dev.expensetracker.ui.VoiceEntryScreen
 import dev.expensetracker.ui.DetailScreen
 import dev.expensetracker.ui.MainViewModel
 import dev.expensetracker.ui.ReviewScreen
@@ -47,6 +49,8 @@ class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     /** Set when opened from the cash reminder notification. */
     private val openAddCash = MutableStateFlow(false)
+    /** Set when "Speak" is tapped on the cash reminder. */
+    private val openVoice = MutableStateFlow(false)
     /** Set when opened from a card bill reminder. */
     private val openBills = MutableStateFlow(false)
     /** Set when opened from a budget alert. */
@@ -66,6 +70,13 @@ class MainActivity : FragmentActivity() {
                     if (addCash) {
                         nav.navigate("add") { launchSingleTop = true }
                         openAddCash.value = false
+                    }
+                }
+                val voice by openVoice.collectAsStateWithLifecycle()
+                LaunchedEffect(voice) {
+                    if (voice) {
+                        nav.navigate("voice") { launchSingleTop = true }
+                        openVoice.value = false
                     }
                 }
                 val budgetTab by openBudget.collectAsStateWithLifecycle()
@@ -127,6 +138,10 @@ class MainActivity : FragmentActivity() {
             intent.removeExtra(CashReminder.EXTRA_ADD_CASH)
             openAddCash.value = true
         }
+        if (intent?.getBooleanExtra(CashReminder.EXTRA_VOICE, false) == true) {
+            intent.removeExtra(CashReminder.EXTRA_VOICE)
+            openVoice.value = true
+        }
         if (intent?.getBooleanExtra(BudgetReminder.EXTRA_OPEN_BUDGET, false) == true) {
             intent.removeExtra(BudgetReminder.EXTRA_OPEN_BUDGET)
             openBudget.value = true
@@ -165,6 +180,7 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
                 onReview = { nav.navigate("review") },
                 onSettings = { nav.navigate("settings") },
                 onCardBills = { nav.navigate("cardBills") },
+                onAsk = { nav.navigate("ask") },
             )
         }
         composable("cardBills") {
@@ -176,7 +192,9 @@ private fun AppNav(nav: NavHostController, vm: MainViewModel) {
         composable("txn/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             DetailScreen(vm, entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() }, onEdit = { nav.navigate("edit/$it") })
         }
-        composable("add") { AddScreen(vm, onDone = { nav.popBackStack() }) }
+        composable("add") { AddScreen(vm, onDone = { nav.popBackStack() }, onVoice = { nav.navigate("voice") }) }
+        composable("ask") { AskScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("txn/$it") }) }
+        composable("voice") { VoiceEntryScreen(vm, onDone = { nav.popBackStack() }) }
         composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             AddScreen(vm, onDone = { nav.popBackStack() }, editId = entry.arguments!!.getLong("id"))
         }
