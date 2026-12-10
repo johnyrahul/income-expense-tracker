@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -748,6 +749,102 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (result == null) _message.value = "The on-device AI couldn't answer right now. Try again in a minute."
         }
+    }
+
+    // ---- Ask in plain words ----
+
+    /** The question screen's state. [notUnderstood] = the model couldn't read it as a money question. */
+    data class AskState(
+        val question: String = "",
+        val busy: Boolean = false,
+        val answer: String? = null,
+        val result: dev.expensetracker.ai.MoneyResult? = null,
+        val rows: List<TxnWithAccount> = emptyList(),
+        val notUnderstood: Boolean = false,
+        val unavailable: Boolean = false,
+    )
+    private val _ask = MutableStateFlow(AskState())
+    val ask: StateFlow<AskState> = _ask.asStateFlow()
+
+    /**
+     * Answers a question: the on-device model only turns it into a filter (and may reword the
+     * answer); the app finds the transactions and does every sum itself.
+     */
+    fun askQuestion(question: String) {
+        val q = question.trim()
+        if (q.isEmpty() || _ask.value.busy) return
+        _ask.value = AskState(question = q, busy = true)
+        viewModelScope.launch {
+            val today = YearMonth.now()
+            val categories = (categoriesFor(false) + categoriesFor(true)).distinct()
+            val filterText = OnDeviceModel.ask(dev.expensetracker.ai.MoneyQuestion.prompt(q, today, categories))
+            if (filterText == null) {
+                _ask.value = AskState(question = q, unavailable = true)
+                return@launch
+            }
+            val query = dev.expensetracker.ai.MoneyQuestion.parse(filterText, today, categories)
+            if (query == null) {
+                _ask.value = AskState(question = q, notUnderstood = true)
+                return@launch
+            }
+            val (result, rows) = withContext(Dispatchers.IO) {
+                val list = repo.months(query.from, query.to.plusMonths(1)).first()
+                    .filter { it.account?.ownership != Ownership.NOT_MINE }
+                val savings = accounts.value.filter { it.isSavings && it.ownership != Ownership.NOT_MINE }
+                val entries = list.map { it.toEntry(savings) }
+                val zone = java.time.ZoneId.systemDefault()
+                val buckets = MonthOverview.buckets(entries, MonthOverview.savingsPayees(entries, zone))
+                val moneyRows = list.map {
+                    dev.expensetracker.ai.MoneyRow(it.txn.id, it.txn.amountPaise, it.txn.timestamp, it.txn.category, it.txn.merchant, buckets[it.txn.id])
+                }
+                val r = dev.expensetracker.ai.MoneyQuestion.answer(query, moneyRows, zone)
+                val byId = list.associateBy { it.txn.id }
+                r to r.ids.mapNotNull { byId[it] }
+            }
+            val reworded = if (result.count > 0) OnDeviceModel.ask(dev.expensetracker.ai.MoneyQuestion.rewordPrompt(q, result)) else null
+            _ask.value = AskState(
+                question = q,
+                answer = dev.expensetracker.ai.MoneyQuestion.checkedSentence(reworded, result),
+                result = result,
+                rows = rows,
+            )
+        }
+    }
+    fun clearAsk() { _ask.value = AskState() }
+
+    // ---- Voice entry ----
+
+    data class VoiceState(
+        val heard: String = "",
+        val busy: Boolean = false,
+        val entries: List<dev.expensetracker.ai.VoiceEntry>? = null,
+    )
+    private val _voice = MutableStateFlow(VoiceState())
+    val voice: StateFlow<VoiceState> = _voice.asStateFlow()
+
+    /** Splits what was said into entries for the user to check. Nothing is saved until they tap Save. */
+    fun understandVoice(spoken: String) {
+        val text = spoken.trim()
+        if (text.isEmpty()) return
+        _voice.value = VoiceState(heard = text, busy = true)
+        viewModelScope.launch {
+            val categories = categoriesFor(false)
+            val answer = OnDeviceModel.ask(dev.expensetracker.ai.VoiceEntries.prompt(text, categories))
+            val entries = answer?.let { dev.expensetracker.ai.VoiceEntries.parse(it, text, categories) }
+                ?.takeIf { it.isNotEmpty() } ?: dev.expensetracker.ai.VoiceEntries.fallback(text)
+            _voice.value = VoiceState(heard = text, entries = entries)
+        }
+    }
+    fun clearVoice() { _voice.value = VoiceState() }
+
+    /** Saves the checked entries as cash spends today. */
+    fun saveVoiceEntries(entries: List<dev.expensetracker.ai.VoiceEntry>) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        entries.filter { it.amountPaise > 0 }.forEach {
+            repo.addManual(it.amountPaise, false, it.category, it.note, "", null, now)
+        }
+        _message.value = "Saved ${entries.size} cash ${if (entries.size == 1) "spend" else "spends"}"
+        _voice.value = VoiceState()
     }
 
     fun keepAsReal(id: Long) = viewModelScope.launch { repo.keepAsReal(id) }

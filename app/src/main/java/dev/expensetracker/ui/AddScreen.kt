@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -50,7 +51,7 @@ import java.time.ZoneOffset
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddScreen(vm: MainViewModel, onDone: () -> Unit, editId: Long? = null) {
+fun AddScreen(vm: MainViewModel, onDone: () -> Unit, editId: Long? = null, onVoice: () -> Unit = {}) {
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     // The entry being edited, once loaded (null while adding a new one).
     val editing by remember(editId) {
@@ -87,6 +88,14 @@ fun AddScreen(vm: MainViewModel, onDone: () -> Unit, editId: Long? = null) {
             TopAppBar(
                 title = { Text(if (editId == null) "Add transaction" else "Edit transaction") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    // Say cash spends instead of typing them (on-device speech + AI only).
+                    if (editId == null && voiceShown(vm)) {
+                        IconButton(onClick = onVoice, modifier = androidx.compose.ui.Modifier.testTag("addVoice")) {
+                            Icon(Icons.Default.Mic, "Say your cash spends")
+                        }
+                    }
+                },
             )
         },
     ) { padding ->

@@ -44,6 +44,15 @@ is to Gmail (imap.gmail.com, read-only), and only if you connect Gmail.
   on demand. It only suggests; nothing is applied on its own and nothing leaves the phone. It runs
   only while the app is open, a few transactions at a time, never over old history. Settings >
   Smart suggestions turns it off and shows whether the model is ready.
+- **Ask about your money** (on-device AI phones): a box on the Overview takes questions in plain
+  words ("How much did I spend on food last month?", "Top 5 payees in the last 3 months"). The
+  phone's AI only turns the question into a filter (kind, period, category, payee, total / average /
+  top); the app finds the transactions and does every sum itself, and shows them ("See the N
+  transactions"). A question it can't read gets example questions, never a made-up answer.
+- **Voice entry** (Android 12+ with on-device speech): the mic on the Add screen, or "Speak" on the
+  cash reminder. Speech is recognised by the phone's offline recognizer only (no online fallback),
+  the phone's AI splits it into entries ("200 for vegetables and 50 for auto"), and you check and
+  edit them before Save. Saved as cash spends for today.
 - **Light or dark**: Settings > Appearance follows the phone's setting by default, or stays light or dark.
 - **App lock**: Settings > App lock asks for your fingerprint, face or the phone's screen lock (PIN,
   pattern or password) when the app opens, and again after 1 minute away (or immediately, or 5
