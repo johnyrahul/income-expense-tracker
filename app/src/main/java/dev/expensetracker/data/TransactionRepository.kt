@@ -38,6 +38,27 @@ class TransactionRepository(
     internal val statements = db.statementDao()
     internal val rules = db.merchantRuleDao()
     internal val budgetDao = db.budgetDao()
+    internal val aiChecks = db.aiCheckDao()
+
+    // ---- On-device AI suggestions ----
+
+    /** Transactions of [month] held back as a likely offer, waiting for the user. */
+    fun heldIn(month: YearMonth) = aiChecks.observeHeldBetween(month.startMillis(), month.plusMonths(1).startMillis())
+    /** AI suggestions the user hasn't answered, by transaction id. */
+    val openAiChecks = aiChecks.observeOpen().map { list -> list.associateBy { it.txnId } }
+    fun observeAiCheck(txnId: Long) = aiChecks.observe(txnId)
+
+    /** "It's real": counts it again and keeps it. */
+    suspend fun keepAsReal(txnId: Long) = aiChecks.settle(txnId)
+
+    /** Uses the suggested category, as if the user picked it. */
+    suspend fun acceptAiCategory(txnId: Long, category: String) {
+        setCategory(txnId, category, false)
+        aiChecks.settle(txnId)
+    }
+
+    /** Hides the suggestion. A held transaction counts again (the user decided it's fine). */
+    suspend fun dismissAi(txnId: Long) = aiChecks.settle(txnId)
 
     val budgets = budgetDao.observeAll()
 

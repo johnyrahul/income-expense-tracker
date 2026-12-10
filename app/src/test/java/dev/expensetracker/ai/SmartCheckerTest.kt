@@ -1,0 +1,124 @@
+package dev.expensetracker.ai
+
+import android.app.Application
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import dev.expensetracker.data.AppDatabase
+import dev.expensetracker.data.Settings
+import dev.expensetracker.data.Sources
+import dev.expensetracker.data.TransactionRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.concurrent.Executors
+
+/** The AI only suggests: a likely offer is held out of totals until the user answers; nothing else changes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class SmartCheckerTest {
+    private lateinit var db: AppDatabase
+    private lateinit var repo: TransactionRepository
+    private lateinit var settings: Settings
+    private var answer: String? = "VERDICT: OFFER\nCATEGORY: Other\nREASON: A loan offer, no money moved."
+    private var asked = 0
+    private lateinit var checker: SmartChecker
+
+    private val t0 = 1_796_000_000_000L
+    private val month = YearMonth.from(Instant.ofEpochMilli(t0).atZone(ZoneId.systemDefault()))
+    private val credit = "Dear Customer, Your A/c XX1234 is credited with INR 85,000.00 on 01-12-2026 by NEFT from ACME TECHNOLOGIES SALARY. Avl Bal INR 1,20,345.50"
+    private val swiggy = "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 03/12/26 Ref 433812345602 Not You? Call 18002586161"
+
+    @Before fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .setTransactionExecutor(Executors.newSingleThreadExecutor())
+            .build()
+        repo = TransactionRepository(db)
+        settings = Settings(context)
+        settings.aiFirstTxnId = -1
+        settings.smartSuggestionsEnabled = true
+        checker = SmartChecker(repo, settings, ask = { asked++; answer })
+    }
+
+    @After fun tearDown() = db.close()
+
+    private suspend fun ids() = repo.month(month).first().map { it.txn.id }
+
+    @Test fun onlyNewTransactionsAreChecked() = runBlocking {
+        repo.ingestMessage(swiggy, "AD-HDFCBK", t0, Sources.EMAIL, "email:<old>")
+        assertEquals(0, checker.checkNew()) // first run: sets the starting point only
+        assertEquals(0, checker.checkNew())
+        assertEquals(0, asked)
+    }
+
+    @Test fun likelyOfferIsHeldUntilTheUserAnswers() = runBlocking {
+        checker.checkNew()
+        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
+        val id = db.txnDao().getBySource(Sources.EMAIL).single().id
+        val before = db.txnDao().get(id)!!
+        assertEquals(1, checker.checkNew())
+        // Held: out of the totals, waiting in review. The transaction itself is unchanged.
+        assertFalse(id in ids())
+        assertEquals(listOf(id), repo.heldIn(month).first().map { it.txn.id })
+        assertEquals(before, db.txnDao().get(id))
+        // "It's real" counts it again, and it isn't asked about again.
+        repo.keepAsReal(id)
+        assertTrue(id in ids())
+        assertTrue(repo.heldIn(month).first().isEmpty())
+        assertEquals(0, checker.checkNew())
+    }
+
+    @Test fun notATransactionIsDeletedAndNeverReimported() = runBlocking {
+        checker.checkNew()
+        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
+        val id = db.txnDao().getBySource(Sources.EMAIL).single().id
+        checker.checkNew()
+        repo.delete(id)
+        assertNull(db.aiCheckDao().get(id))
+        assertFalse(repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>"))
+    }
+
+    @Test fun smallSpendsAreNotSentAndNothingRunsWhenTheModelCant() = runBlocking {
+        checker.checkNew()
+        repo.ingestMessage(swiggy, "AD-HDFCBK", t0, Sources.EMAIL, "email:<swiggy>")
+        val t = db.txnDao().getBySource(Sources.EMAIL).single()
+        checker.checkNew()
+        if (!t.needsReview) assertEquals(0, asked)
+        answer = null
+        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
+        assertEquals(0, checker.checkNew())
+        // Not recorded, so it is tried again next time.
+        val creditId = db.txnDao().getBySource(Sources.EMAIL).single { it.isIncome }.id
+        assertNull(db.aiCheckDao().get(creditId))
+    }
+
+    @Test fun askAiNeverHoldsOrChangesAnything() = runBlocking {
+        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
+        val t = db.txnDao().getBySource(Sources.EMAIL).single()
+        val check = checker.askAbout(t.id)!!
+        assertFalse(check.held)
+        assertTrue(t.id in ids())
+        assertEquals(t, db.txnDao().get(t.id))
+    }
+
+    @Test fun offIsOff() = runBlocking {
+        settings.smartSuggestionsEnabled = false
+        checker.checkNew()
+        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
+        assertEquals(0, checker.checkNew())
+        assertEquals(0, asked)
+    }
+}

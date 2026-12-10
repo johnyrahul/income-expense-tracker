@@ -93,6 +93,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     // App lock: fingerprint, face or the phone's screen lock.
     implementation(libs.androidx.biometric)
+    // On-device AI suggestions (Gemini Nano through Android AICore; nothing leaves the phone).
+    implementation(libs.mlkit.genai.prompt)
     // Biometric brings an old Fragment; activity result APIs need 1.3+.
     implementation(libs.androidx.fragment.ktx)
     // IMAP client for reading Gmail with an app password.

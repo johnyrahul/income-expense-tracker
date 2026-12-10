@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.expensetracker.ExpenseTrackerApp
+import dev.expensetracker.ai.AiStatus
+import dev.expensetracker.ai.OnDeviceModel
+import dev.expensetracker.ai.SmartChecker
+import dev.expensetracker.data.AiCheck
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.Ownership
@@ -276,8 +280,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
 
     /** The review queue for the selected month (and account filter), newest first. Earlier months stay out. */
-    val needsReview: StateFlow<List<TxnWithAccount>> = overview
-        .map { o -> o.transactions.filter { it.txn.needsReview }.sortedByDescending { it.txn.timestamp } }
+    val needsReview: StateFlow<List<TxnWithAccount>> = combine(overview, _month.flatMapLatest { repo.heldIn(it) }) { o, held ->
+        // Likely offers the AI held back come first: they are left out of the totals until answered.
+        held + o.transactions.filter { it.txn.needsReview }.sortedByDescending { it.txn.timestamp }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val reviewCount: StateFlow<Int> = needsReview
         .map { it.size }
@@ -675,6 +681,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun gmailSyncEnded() {
         refreshGmailState()
+        runSmartChecks()
         if (announceSync) {
             announceSync = false
             GmailImporter.lastSyncResult?.let { r ->
@@ -683,6 +690,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    // ---- Smart suggestions (on-device AI) ----
+
+    private val checker = SmartChecker(repo, settings)
+    val aiStatus: StateFlow<AiStatus> = OnDeviceModel.status
+    val aiLastMillis: StateFlow<Long?> = OnDeviceModel.lastMillis
+    val aiLastError: StateFlow<String?> = OnDeviceModel.lastError
+    private val _smartSuggestions = MutableStateFlow(settings.smartSuggestionsEnabled)
+    val smartSuggestions: StateFlow<Boolean> = _smartSuggestions.asStateFlow()
+    fun setSmartSuggestions(on: Boolean) {
+        settings.smartSuggestionsEnabled = on
+        _smartSuggestions.value = on
+        if (on) runSmartChecks()
+    }
+
+    /** Open AI suggestions by transaction id (held offers and category hints). */
+    val aiChecks: StateFlow<Map<Long, AiCheck>> = repo.openAiChecks.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    fun observeAiCheck(id: Long) = repo.observeAiCheck(id)
+
+    private val _asking = MutableStateFlow<Set<Long>>(emptySet())
+    val asking: StateFlow<Set<Long>> = _asking.asStateFlow()
+    private var checking = false
+
+    /** Checks new email transactions. Called when the app comes to the front and after a sync. */
+    fun runSmartChecks() {
+        if (checking || !settings.smartSuggestionsEnabled) return
+        checking = true
+        viewModelScope.launch {
+            try {
+                OnDeviceModel.refresh()
+                if (OnDeviceModel.status.value == AiStatus.READY) withContext(Dispatchers.IO) { checker.checkNew() }
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    fun downloadAiModel() = viewModelScope.launch { OnDeviceModel.download() }
+
+    /** "Ask AI" on one transaction. The answer appears on the transaction. */
+    fun askAi(id: Long) {
+        if (id in _asking.value) return
+        _asking.value = _asking.value + id
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) { checker.askAbout(id) }
+            } finally {
+                _asking.value = _asking.value - id
+            }
+            if (result == null) _message.value = "The on-device AI couldn't answer right now. Try again in a minute."
+        }
+    }
+
+    fun keepAsReal(id: Long) = viewModelScope.launch { repo.keepAsReal(id) }
+    fun acceptAiCategory(id: Long, category: String) = viewModelScope.launch { repo.acceptAiCategory(id, category) }
+    fun dismissAi(id: Long) = viewModelScope.launch { repo.dismissAi(id) }
 
     fun setReminder(enabled: Boolean, minuteOfDay: Int) {
         settings.reminderEnabled = enabled

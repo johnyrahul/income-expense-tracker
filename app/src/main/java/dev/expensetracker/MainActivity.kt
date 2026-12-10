@@ -119,6 +119,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         vm.refreshGmailState()
         vm.syncGmailIfStale()
+        vm.runSmartChecks()
     }
 
     private fun handleIntent(intent: Intent?) {

@@ -48,6 +48,8 @@ import dev.expensetracker.parser.MonthOverview
 fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit, onEdit: (Long) -> Unit = {}) {
     val item by remember(id) { vm.observe(id) }.collectAsState(initial = null)
     val matchedEmail by remember(id) { vm.observeMatchedEmailText(id) }.collectAsState(initial = "")
+    val aiCheck by remember(id) { vm.observeAiCheck(id) }.collectAsState(initial = null)
+    val showAi = aiShown(vm)
     var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -128,6 +130,12 @@ fun DetailScreen(vm: MainViewModel, id: Long, onBack: () -> Unit, onEdit: (Long)
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // Ask AI works on any alert transaction, old ones too. A held offer shows its answer
+            // even when the toggle is off, so it can always be released.
+            if (t.source != Sources.MANUAL && (showAi || aiCheck?.held == true)) {
+                AskAiSection(vm, t, aiCheck, onDeleted = onBack)
             }
 
             CategoryChooser(

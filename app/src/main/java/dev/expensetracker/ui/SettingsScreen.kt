@@ -116,6 +116,9 @@ fun SettingsScreen(
             GmailSection(vm, busy, context)
 
             HorizontalDivider()
+            SmartSuggestionsSection(vm)
+
+            HorizontalDivider()
             Section("Budget alerts")
             val budgetAlerts by vm.budgetAlerts.collectAsStateWithLifecycle()
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -486,4 +489,40 @@ internal fun Section(title: String) {
 @Composable
 internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Settings › Smart suggestions: the toggle, and whether the phone's on-device model is ready. */
+@Composable
+private fun SmartSuggestionsSection(vm: MainViewModel) {
+    val on by vm.smartSuggestions.collectAsStateWithLifecycle()
+    val status by vm.aiStatus.collectAsStateWithLifecycle()
+    val lastMillis by vm.aiLastMillis.collectAsStateWithLifecycle()
+    val lastError by vm.aiLastError.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { dev.expensetracker.ai.OnDeviceModel.refresh() }
+    Section("Smart suggestions (on-device AI)")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Uses the AI built into this phone (Gemini Nano) to spot offer emails that look like payments and to " +
+                "suggest categories. It only suggests; you decide. Nothing leaves your phone.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.Switch(
+            checked = on,
+            onCheckedChange = { vm.setSmartSuggestions(it) },
+            modifier = Modifier.testTag("smartSuggestions"),
+        )
+    }
+    Text(
+        "On-device AI: ${status.label}" + (lastMillis?.let { " · last answer took ${"%.1f".format(it / 1000.0)} s" } ?: ""),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("aiStatus"),
+    )
+    lastError?.let {
+        Text("Last AI error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    if (status == dev.expensetracker.ai.AiStatus.DOWNLOADABLE) {
+        androidx.compose.material3.OutlinedButton(onClick = { vm.downloadAiModel() }) { Text("Download the AI model") }
+    }
 }

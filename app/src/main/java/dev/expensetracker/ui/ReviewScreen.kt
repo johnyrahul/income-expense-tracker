@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.expensetracker.data.AiCheck
 import dev.expensetracker.data.TransactionRepository
 import dev.expensetracker.data.TxnWithAccount
 
@@ -41,6 +42,7 @@ import dev.expensetracker.data.TxnWithAccount
 @Composable
 fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit) {
     val items by vm.needsReview.collectAsStateWithLifecycle()
+    val aiChecks by vm.aiChecks.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -65,13 +67,13 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit) 
                     modifier = Modifier.padding(16.dp, 8.dp),
                 )
             }
-            items(items, key = { it.txn.id }) { ReviewCard(it, vm, onOpen) }
+            items(items, key = { it.txn.id }) { ReviewCard(it, aiChecks[it.txn.id], vm, onOpen) }
         }
     }
 }
 
 @Composable
-private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -> Unit) {
+private fun ReviewCard(item: TxnWithAccount, check: AiCheck?, vm: MainViewModel, onOpen: (Long) -> Unit) {
     val t = item.txn
     var category by remember(t.id) { mutableStateOf(t.category) }
     var rememberIt by remember(t.id) { mutableStateOf(t.merchant.isNotBlank()) }
@@ -100,6 +102,16 @@ private fun ReviewCard(item: TxnWithAccount, vm: MainViewModel, onOpen: (Long) -
                 )
             }
             MessageBox(t.rawText, TransactionRepository.senderOf(t.sourceKey), t.timestamp)
+            if (check?.held == true) {
+                HeldOfferBox(check, { vm.keepAsReal(t.id) }, { vm.delete(t.id) })
+                TextButton(onClick = { onOpen(t.id) }) { Text("Details") }
+                return@Column
+            }
+            check?.category?.let { suggested ->
+                if (suggested != t.category) {
+                    AiCategoryHint(suggested, check.reason, { vm.acceptAiCategory(t.id, suggested) }, { vm.dismissAi(t.id) })
+                }
+            }
             CategoryChooser(t.isIncome, item.account?.kind, category) { category = it }
             OutlinedTextField(
                 value = description,
