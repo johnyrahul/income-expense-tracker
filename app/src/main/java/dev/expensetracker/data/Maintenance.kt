@@ -43,7 +43,7 @@ class Maintenance(private val repository: TransactionRepository, private val set
         /** Bump to re-run [repairEmailTransactions] once after parser fixes. */
         const val EMAIL_REPAIR_VERSION = 9
         /** Bump to merge Gmail transactions stored twice once more, after matching improves. */
-        const val DUPLICATE_REPAIR_VERSION = 3
+        const val DUPLICATE_REPAIR_VERSION = 4
         /** Bump to merge numbered entries of one-card products (Scapia) into their card once more. */
         const val ACCOUNT_REPAIR_VERSION = 2
         /** Bump to re-read stored card statements once after statement parser fixes. */

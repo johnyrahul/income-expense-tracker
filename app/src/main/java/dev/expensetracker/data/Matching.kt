@@ -136,6 +136,16 @@ internal suspend fun TransactionRepository.appReceiptAccountIds(): Set<Long> =
 
 internal suspend fun TransactionRepository.isSamePayment(c: Txn, accountId: Long?, source: String, sourceKey: String, text: String): Boolean {
     if (normalizeText(c.rawText) == normalizeText(text) && c.rawText.isNotBlank()) return true
+    // A card's "success notification for Standing Instruction" email repeats the charge its own
+    // transaction alert already reported (e.g. ICICI's "Info: WWW AIRTEL IN SI" alert, then
+    // "successfully processed your payment ... towards Airtel"). It has no time of its own, so
+    // it is the same payment as a card alert for that amount near it on the same card. Two SI emails are not
+    // matched to each other, and the SI email stays the record when no card alert came.
+    if (isStandingInstructionNotice(text) != isStandingInstructionNotice(c.rawText) &&
+        c.accountId != null && c.accountId == accountId
+    ) {
+        return true
+    }
     // Alerts that carry their own debit time ("01-12-26 06:57:55") are separate payments when
     // the times differ, e.g. several same-amount SIP debits a few seconds apart.
     val ownTime = TIME_IN_TEXT.find(text)?.value
@@ -157,6 +167,10 @@ internal suspend fun TransactionRepository.isSamePayment(c: Txn, accountId: Long
     val otherSender = c.source != source || (source == Sources.SMS && senderOf(c.sourceKey) != senderOf(sourceKey))
     return sameAccount && otherSender
 }
+
+private val STANDING_INSTRUCTION_NOTICE = Regex("""success\s+notification\s+for\s+standing\s+instructions?""", RegexOption.IGNORE_CASE)
+
+internal fun isStandingInstructionNotice(text: String): Boolean = STANDING_INSTRUCTION_NOTICE.containsMatchIn(text)
 
 /**
  * The same account, or the same bank's card/account where one alert didn't give the number
