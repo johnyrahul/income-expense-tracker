@@ -126,4 +126,48 @@ class SourceMatchTest {
         assertEquals("CRED Club", t.merchant)
         assertEquals(dev.expensetracker.parser.Categorizer.CARD_BILL, t.category)
     }
+
+    private val iciciAlert = "Transaction alert for your ICICI Bank Credit Card. ICICI Bank Online Dear Customer, Your ICICI Bank Credit Card XX1234 has been " +
+        "used for a transaction of INR 1,064.21 on Dec 12, 2026 at 07:21:09. Info: WWW AIRTEL IN SI. The Available Credit Limit on your card is INR 5,88,926.58."
+    private val iciciSi = "Transaction success notification for Standing Instructions on your ICICI Bank Credit Card. We have successfully processed your " +
+        "payment of Rs 1064.21 towards Airtel Payments Bank Limited, with Standing Instruction ICfOwlMmTm, on 12 December 2026, through your ICICI Bank " +
+        "Credit Card XX1234. Click here to manage your Standing Instructions."
+
+    @Test fun standingInstructionNoticeAfterCardAlertIsOnePayment() = runBlocking {
+        assertTrue(repo.ingestMessage(iciciAlert, "credit_cards@icicibank.com", t0, Sources.EMAIL, "email:<alert@icici>"))
+        assertFalse(repo.ingestMessage(iciciSi, "credit_cards@icicibank.com", t0 + 35_000, Sources.EMAIL, "email:<si@icici>"))
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
+    @Test fun cardAlertAfterStandingInstructionNoticeIsOnePayment() = runBlocking {
+        assertTrue(repo.ingestMessage(iciciSi, "credit_cards@icicibank.com", t0, Sources.EMAIL, "email:<si@icici>"))
+        assertFalse(repo.ingestMessage(iciciAlert, "credit_cards@icicibank.com", t0 + 35_000, Sources.EMAIL, "email:<alert@icici>"))
+        assertEquals(1, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
+    @Test fun standingInstructionNoticesAloneAreEachAPayment() = runBlocking {
+        // With no card alert, the notice is the only record; two of them are two payments.
+        assertTrue(repo.ingestMessage(iciciSi, "credit_cards@icicibank.com", t0, Sources.EMAIL, "email:<si1@icici>"))
+        val second = iciciSi.replace("ICfOwlMmTm", "Xq98a2gomo").replace("Airtel Payments Bank Limited", "Another Biller")
+        assertTrue(repo.ingestMessage(second, "credit_cards@icicibank.com", t0 + 60_000, Sources.EMAIL, "email:<si2@icici>"))
+        assertEquals(2, db.txnDao().getBySource(Sources.EMAIL).size)
+    }
+
+    @Test fun storedStandingInstructionPairIsMergedKeepingUserChoice() = runBlocking {
+        assertTrue(repo.ingestMessage(iciciAlert, "credit_cards@icicibank.com", t0, Sources.EMAIL, "email:<alert@icici>"))
+        val dao = db.txnDao()
+        val alert = dao.getBySource(Sources.EMAIL).single()
+        // Stored twice by an earlier build; the user then chose a category on the notice's copy.
+        dao.insert(
+            alert.copy(
+                id = 0, sourceKey = "email:<si@icici>", rawText = iciciSi, timestamp = t0 + 35_000,
+                merchant = "Airtel Payments Bank Limited", category = "Business", userSet = true,
+            ),
+        )
+        assertEquals(1, repo.mergeDuplicateEmailTransactions())
+        val left = dao.getBySource(Sources.EMAIL).single()
+        assertEquals("email:<si@icici>", left.sourceKey)
+        assertEquals("Business", left.category)
+        assertTrue(repo.messageAlreadyImported("email:<alert@icici>", ignoreRead = true))
+    }
 }
