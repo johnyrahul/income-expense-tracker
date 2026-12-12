@@ -79,7 +79,7 @@ class SmartChecker(
     private suspend fun answer(t: Txn): AiAnswer? {
         val categories = categoriesFor(t.isIncome)
         val text = ask(AiPrompt.prompt(t, categories, formatPaise(t.amountPaise))) ?: return null
-        return AiPrompt.parse(text, categories, t.category)
+        return AiPrompt.answerFor(t, text, categories)
     }
 
     companion object {

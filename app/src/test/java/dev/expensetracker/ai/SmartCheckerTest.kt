@@ -55,6 +55,17 @@ class SmartCheckerTest {
 
     @After fun tearDown() = db.close()
 
+    private val pitch = "Congratulations! You are eligible for a pre-approved personal loan. Get Rs 85,000 in your account instantly. Apply now."
+
+    /** An email the AI should hold: inserted directly so the test doesn't depend on the parser accepting it. */
+    private suspend fun insertEmail(raw: String, key: String, paise: Long = 85_000_00, income: Boolean = true) =
+        db.txnDao().insert(
+            dev.expensetracker.data.Txn(
+                amountPaise = paise, isIncome = income, timestamp = t0, merchant = "X", category = "Other",
+                needsReview = false, accountId = null, mode = "NEFT", source = Sources.EMAIL, sourceKey = key, rawText = raw,
+            ),
+        )
+
     private suspend fun ids() = repo.month(month).first().map { it.txn.id }
 
     @Test fun onlyNewTransactionsAreChecked() = runBlocking {
@@ -66,8 +77,7 @@ class SmartCheckerTest {
 
     @Test fun likelyOfferIsHeldUntilTheUserAnswers() = runBlocking {
         checker.checkNew()
-        repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
-        val id = db.txnDao().getBySource(Sources.EMAIL).single().id
+        val id = insertEmail(pitch, "email:<pitch>")
         val before = db.txnDao().get(id)!!
         assertEquals(1, checker.checkNew())
         // Held: out of the totals, waiting in review. The transaction itself is unchanged.
@@ -85,7 +95,7 @@ class SmartCheckerTest {
         checker.checkNew()
         repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>")
         val id = db.txnDao().getBySource(Sources.EMAIL).single().id
-        checker.checkNew()
+        checker.askAbout(id)
         repo.delete(id)
         assertNull(db.aiCheckDao().get(id))
         assertFalse(repo.ingestMessage(credit, "AD-HDFCBK", t0, Sources.EMAIL, "email:<credit>"))
@@ -132,5 +142,29 @@ class SmartCheckerTest {
         val second = db.txnDao().getBySource(Sources.EMAIL).single { it.id != first.id }
         assertEquals("Shopping", second.category)
         assertFalse(second.needsReview)
+    }
+
+    @Test fun aRealCreditIsNotHeldEvenIfTheModelSaysOffer() = runBlocking {
+        checker.checkNew()
+        // A friend paying back by UPI (anonymised): the model called it a pitch because the sender is a person.
+        val id = insertEmail(
+            "You have received a credit in your account. Dear Customer, Rs.1000.00 has been credited to your account **1234 " +
+                "by VPA friend42@okaxis A FRIEND on 12-12-26. Your UPI transaction reference number is 634512345678.",
+            "email:<repayment>", paise = 1_000_00,
+        )
+        answer = "VERDICT: OFFER\nCATEGORY: Other\nREASON: The sender is an external entity, suggesting a pitch."
+        assertEquals(1, checker.checkNew())
+        assertTrue(id in ids())
+        assertFalse(db.aiCheckDao().get(id)!!.held)
+    }
+
+    @Test fun choosingACategoryReleasesAHeldItem() = runBlocking {
+        checker.checkNew()
+        val id = insertEmail(pitch, "email:<pitch>")
+        checker.checkNew()
+        assertTrue(db.aiCheckDao().get(id)!!.held)
+        repo.setCategory(id, "Other", rememberForMerchant = false)
+        assertTrue(id in ids())
+        assertFalse(db.aiCheckDao().get(id)!!.held)
     }
 }
