@@ -482,6 +482,8 @@ class TransactionRepository(
     suspend fun setCategory(id: Long, category: String, rememberForMerchant: Boolean) = db.withTransaction {
         val t = txns.get(id) ?: return@withTransaction
         txns.update(t.copy(category = category, needsReview = false, userSet = true))
+        // Picking a category answers any open AI question on it: a held "likely offer" counts again.
+        aiChecks.settle(id)
         val key = Categorizer.merchantKey(t.merchant)
         if (rememberForMerchant && key != null) {
             rules.upsert(MerchantRule(key, category))
