@@ -240,44 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _accountFilter,
         repo.allAccounts,
     ) { list, m, accountId, allAccounts ->
-        val zone = java.time.ZoneId.systemDefault()
-        val savings = allAccounts.filter { it.isSavings && it.ownership != Ownership.NOT_MINE }
-        val allOwn = list.filter { it.account?.ownership != Ownership.NOT_MINE }
-        val own = allOwn.filter { accountId == null || it.txn.accountId == accountId }
-        val allEntries = allOwn.associate { it.txn.id to it.toEntry(savings) }
-        val entries = own.associate { it.txn.id to allEntries.getValue(it.txn.id) }
-        fun monthOf(t: TxnWithAccount) = YearMonth.from(t.txn.timestamp.toLocalDate())
-        val current = own.filter { monthOf(it) == m }
-        val currentEntries = current.map { entries.getValue(it.txn.id) }
-        val previousEntries = own.filter { monthOf(it) == m.minusMonths(1) }.map { entries.getValue(it.txn.id) }
-        val history = entries.values.toList()
-        // Payments into savings accounts (e.g. Sukanya) are investments even when the deposit
-        // alert never came: learned from the months where both alerts did (from every account,
-        // since the deposit lands in another account than the one the payment left).
-        val savingsPayees = MonthOverview.savingsPayees(allEntries.values.toList(), zone)
-        val buckets = MonthOverview.buckets(currentEntries, savingsPayees)
-        val totals = MonthOverview.totals(currentEntries, buckets)
-        val previousWindow = MonthOverview.comparisonWindow(previousEntries, m, java.time.LocalDate.now(zone), zone)
-        val before = MonthOverview.totals(previousWindow, MonthOverview.buckets(previousWindow, savingsPayees))
-        val salaryIds = MonthOverview.salaryIds(history, zone)
-        val salaryPending = m == YearMonth.now() && salaryIds.isNotEmpty() && current.none { it.txn.id in salaryIds }
-        val salaryDay = if (salaryPending) {
-            MonthOverview.usualSalaryDay(history.filter { YearMonth.from(MonthOverview.dayOf(it, zone)) != m }, zone)
-        } else {
-            null
-        }
-        Overview(
-            month = m,
-            totals = totals,
-            // A month without its salary yet would show a meaningless drop in income.
-            incomeChange = if (salaryPending) null else MonthOverview.percentChange(totals.incomePaise, before.incomePaise),
-            spentChange = MonthOverview.percentChange(totals.spentPaise, before.spentPaise),
-            investedChange = MonthOverview.percentChange(totals.investedPaise, before.investedPaise),
-            leftOverChange = if (salaryPending) null else MonthOverview.percentChange(totals.leftOverPaise, before.leftOverPaise),
-            salaryDueDay = salaryDay,
-            buckets = buckets,
-            transactions = current,
-        )
+        OverviewBuilder.build(list, m, accountId, allAccounts)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Overview(YearMonth.now()))
 
     /** The review queue for the selected month (and account filter), newest first. Earlier months stay out. */
@@ -350,18 +313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .any { it.contains(q, ignoreCase = true) }
     }
 
-    private fun TxnWithAccount.toEntry(savings: List<Account>) = OverviewEntry(
-        id = txn.id,
-        amountPaise = txn.amountPaise,
-        isIncome = txn.isIncome,
-        timestamp = txn.timestamp,
-        category = txn.category,
-        merchant = txn.merchant,
-        intoSavings = account?.isSavings == true,
-        userSet = txn.userSet,
-        toSavings = !txn.isIncome && account?.isSavings != true &&
-            savings.any { it.id != txn.accountId && MonthOverview.namesAccount(txn.rawText, it.last4) },
-    )
+    private fun TxnWithAccount.toEntry(savings: List<Account>) = OverviewBuilder.entryOf(this, savings)
 
     // ---- Credit card bills ----
 

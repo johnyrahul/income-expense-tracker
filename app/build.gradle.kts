@@ -101,6 +101,10 @@ dependencies {
     implementation(libs.android.mail)
     implementation(libs.android.activation)
     implementation(project(":parser"))
+    // Watch app: sends it a read-only copy over the Wearable Data Layer (nearby watch only).
+    implementation(project(":watchsync"))
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

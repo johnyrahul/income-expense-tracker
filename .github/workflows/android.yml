@@ -25,21 +25,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew :parser:test :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :parser:test :watchsync:test :app:testDebugUnitTest --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build debug APKs (phone and watch)
+        run: ./gradlew :app:assembleDebug :wear:assembleDebug --stacktrace
 
       - name: Rename APK
         run: |
           SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
           cp app/build/outputs/apk/debug/app-debug.apk "expense-tracker-${SHORT_SHA}.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "watch-expense-tracker-${SHORT_SHA}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: expense-tracker-debug-apk
           path: expense-tracker-*.apk
+          retention-days: 30
+
+      - name: Upload watch APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: expense-tracker-watch-apk
+          path: watch-expense-tracker-*.apk
           retention-days: 30
 
   # Runs the APK on an emulator with sample bank SMS and fails on any crash.
@@ -86,14 +94,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: expense-tracker-debug-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: expense-tracker-watch-apk
       - name: Update "latest" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cp expense-tracker-*.apk expense-tracker-latest.apk
+          cp watch-expense-tracker-*.apk expense-tracker-watch-latest.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest expense-tracker-latest.apk \
+          gh release create latest expense-tracker-latest.apk expense-tracker-watch-latest.apk \
             --prerelease \
             --target "${GITHUB_SHA}" \
             --title "Latest build (${GITHUB_SHA::7})" \

@@ -599,7 +599,7 @@ private fun Totals(o: Overview, onOpen: (TxnFilter) -> Unit) {
 }
 
 /** "vs Nov", or "vs 1–5 Nov" while the month is still in progress. */
-private fun compareLabel(o: Overview): String {
+internal fun compareLabel(o: Overview): String {
     val short = o.previous.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
     val today = java.time.LocalDate.now()
     val inProgress = YearMonth.from(today) == o.month && today.dayOfMonth < o.month.lengthOfMonth()

@@ -55,6 +55,8 @@ class MainActivity : FragmentActivity() {
     private val openBills = MutableStateFlow(false)
     /** Set when opened from a budget alert. */
     private val openBudget = MutableStateFlow(false)
+    /** Set when "Open on phone" is tapped on the watch app (expensetracker://txn/<id>). */
+    private val openTxn = MutableStateFlow<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,6 +94,13 @@ class MainActivity : FragmentActivity() {
                     if (bills) {
                         nav.navigate("cardBills") { launchSingleTop = true }
                         openBills.value = false
+                    }
+                }
+                val txnId by openTxn.collectAsStateWithLifecycle()
+                LaunchedEffect(txnId) {
+                    txnId?.let {
+                        nav.navigate("txn/$it") { launchSingleTop = true }
+                        openTxn.value = null
                     }
                 }
                 val locked by AppLock.locked.collectAsStateWithLifecycle()
@@ -134,6 +143,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val link = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && link?.scheme == "expensetracker" && link.host == "txn") {
+            link.lastPathSegment?.toLongOrNull()?.let { openTxn.value = it }
+            intent.data = null
+        }
         if (intent?.getBooleanExtra(CashReminder.EXTRA_ADD_CASH, false) == true) {
             intent.removeExtra(CashReminder.EXTRA_ADD_CASH)
             openAddCash.value = true

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon "Four tiles" (design/app-icon-D.svg): note, card, growth arrow and rupee. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Scaled to 75% around the centre so the tiles' corners stay inside the 66dp safe zone. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.75" android:scaleY="0.75">
+        <path android:fillColor="#22A06B" android:pathData="M29,21H44A8,8 0 0 1 52,29V44A8,8 0 0 1 44,52H29A8,8 0 0 1 21,44V29A8,8 0 0 1 29,21Z" />
+        <path android:fillColor="#3B6FE0" android:pathData="M64,21H79A8,8 0 0 1 87,29V44A8,8 0 0 1 79,52H64A8,8 0 0 1 56,44V29A8,8 0 0 1 64,21Z" />
+        <path android:fillColor="#F26B21" android:pathData="M29,56H44A8,8 0 0 1 52,64V79A8,8 0 0 1 44,87H29A8,8 0 0 1 21,79V64A8,8 0 0 1 29,56Z" />
+        <path android:fillColor="#8B5CF6" android:pathData="M64,56H79A8,8 0 0 1 87,64V79A8,8 0 0 1 79,87H64A8,8 0 0 1 56,79V64A8,8 0 0 1 64,56Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:pathData="M29,30H44A2,2 0 0 1 46,32V41A2,2 0 0 1 44,43H29A2,2 0 0 1 27,41V32A2,2 0 0 1 29,30Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:pathData="M33.5,36.5A3,3 0 1 1 39.5,36.5A3,3 0 1 1 33.5,36.5Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:pathData="M63.5,29H79.5A2.5,2.5 0 0 1 82,31.5V41.5A2.5,2.5 0 0 1 79.5,44H63.5A2.5,2.5 0 0 1 61,41.5V31.5A2.5,2.5 0 0 1 63.5,29Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2" android:pathData="M61,34H82" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M27,80L34,71L39,75L46,64M41,64H46V69" />
+        <group android:pivotX="53" android:pivotY="57" android:scaleX="0.3" android:scaleY="0.3" android:translateX="18.5" android:translateY="14.5">
+            <path android:fillColor="#FFFFFF" android:pathData="M38,34h32v6H52.5c2.2,1.7 3.7,4 4.2,6.7H70v6H56.7c-1,6.3 -6.4,10.8 -13.4,11.2L61,80h-8.6L36,63.2v-5.4h6c3.9,0 7,-2 7.9,-5.1H38v-6h11.9c-0.9,-3.1 -4,-5 -7.9,-5H38z" />
+        </group>
+    </group>
+</vector>
