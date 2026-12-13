@@ -213,6 +213,17 @@ object TransactionParser {
      * The sender of a stored email whose sender wasn't kept, when only one sender writes like it:
      * Amazon Pay's and CRED's receipts are read by who sent them (see [parse]).
      */
+    /**
+     * True when [text] is an alert about a debit card ending [last4], e.g. "your HDFC Bank Debit
+     * Card ending 8157 for ATM withdrawal". A debit card belongs to one bank account, so the
+     * account it creates is really that account under another number.
+     */
+    fun namesDebitCard(text: String, last4: String): Boolean {
+        if (last4.isBlank()) return false
+        val re = Regex("""\bdebit\s*card\s*(?:no\.?|number|ending(?:\s+with)?|ending in)?\s*[x*•]*\s*${Regex.escape(last4)}\b""", RegexOption.IGNORE_CASE)
+        return re.containsMatchIn(text)
+    }
+
     fun knownSenderOf(rawText: String): String? = when {
         Regex("""\bamazon pay\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) &&
             (BILL_PAID.containsMatchIn(rawText) || PAYMENT_TO.containsMatchIn(rawText)) -> "no-reply@amazonpay.in"

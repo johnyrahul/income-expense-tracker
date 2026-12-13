@@ -81,6 +81,48 @@ internal suspend fun TransactionRepository.linkSelfTransfer(t: Txn) {
 }
 
 /**
+ * The user changed whose account [accountId] is.
+ * - Now someone else's: a self transfer whose only other side was on this account is really a
+ *   payment to (or money from) that person, so it is categorised again like any other alert
+ *   (payee rules included). Deposits into a savings account and the user's own choices stay.
+ * - Now the user's again: its alerts pair with the user's other accounts as usual.
+ * Nothing else changes, so marking an account never touches unrelated transactions.
+ */
+internal suspend fun TransactionRepository.recheckTransfersAfterOwnership(accountId: Long, wasNotMine: Boolean, nowNotMine: Boolean) {
+    if (wasNotMine == nowNotMine) return
+    if (!nowNotMine) {
+        for (t in txns.getOn(accountId)) txns.get(t.id)?.let { linkSelfTransfer(it) }
+        return
+    }
+    val all = accounts.getAll()
+    val notMine = all.filter { it.ownership == Ownership.NOT_MINE }.map { it.id }.toSet()
+    val savingsIds = all.filter { it.isSavings && it.ownership != Ownership.NOT_MINE }.map { it.id }.toSet()
+    val byId = all.associateBy { it.id }
+    for (t in txns.getOn(accountId)) {
+        if (t.category != Categorizer.SELF_TRANSFER) continue
+        val partners = txns.findNear(t.amountPaise, !t.isIncome, t.timestamp - 3 * DAY, t.timestamp + 3 * DAY)
+            .filter { !it.userSet && it.category == Categorizer.SELF_TRANSFER && it.accountId != null && it.accountId !in notMine }
+        for (o in partners) {
+            if (o.isIncome && o.accountId in savingsIds) continue
+            // Still one side of a transfer with another of the user's accounts: keep it.
+            val stillPaired = txns.findNear(o.amountPaise, !o.isIncome, o.timestamp - 3 * DAY, o.timestamp + 3 * DAY).any {
+                it.id != t.id && it.accountId != null && it.accountId != o.accountId && it.accountId !in notMine &&
+                    it.category == Categorizer.SELF_TRANSFER
+            }
+            if (stillPaired) continue
+            val p = TransactionParser.parse(o.rawText, TransactionParser.knownSenderOf(o.rawText)) ?: continue
+            val (category, confident) = categorize(p, o.rawText, o.accountId?.let { byId[it] })
+            if (category != o.category) txns.update(o.copy(category = category, needsReview = !confident))
+        }
+        // Its own side too, so it can pair again if the user changes their mind.
+        if (t.userSet) continue
+        val p = TransactionParser.parse(t.rawText, TransactionParser.knownSenderOf(t.rawText)) ?: continue
+        val (category, confident) = categorize(p, t.rawText, byId[accountId])
+        if (category != t.category) txns.update(t.copy(category = category, needsReview = !confident))
+    }
+}
+
+/**
  * Paying your own credit card from your bank account is a card bill payment, not a self
  * transfer: the card's "payment received" credit and the bank debit of the same amount
  * (within 3 days, since cards post payments late) are both marked Credit Card Bill.
