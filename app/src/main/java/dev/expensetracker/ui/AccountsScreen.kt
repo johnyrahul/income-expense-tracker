@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.expensetracker.data.Account
 import dev.expensetracker.data.AccountKinds
 import dev.expensetracker.data.Ownership
+import dev.expensetracker.parser.TransactionParser
 
 /**
  * Every account and card found in the messages. The user marks each one as theirs or not:
@@ -101,6 +102,11 @@ fun AccountsScreen(vm: MainViewModel, onBack: () -> Unit) {
 private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: List<Account>, vm: MainViewModel) {
     var editing by remember { mutableStateOf(false) }
     var merging by remember { mutableStateOf(false) }
+    var linking by remember { mutableStateOf(false) }
+    // A debit card is part of one bank account: offer to file its alerts under that account.
+    val linkTargets = all.filter { it.id != account.id && it.kind == AccountKinds.BANK && it.bank == account.bank && it.ownership != Ownership.NOT_MINE }
+    val isDebitCard = account.kind == AccountKinds.BANK && account.ownership != Ownership.NOT_MINE &&
+        sample != null && TransactionParser.namesDebitCard(sample, account.last4)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,6 +139,10 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
                         label = { Text("Not mine") },
                     )
                     if (account.ownership == Ownership.UNKNOWN) Hint("Not confirmed")
+                }
+                if (isDebitCard && linkTargets.isNotEmpty()) {
+                    Hint("This is a debit card. Its spends and ATM withdrawals come out of one ${account.bank} account, so link it to that account.")
+                    TextButton(onClick = { linking = true }) { Text("Link to its bank account…") }
                 }
             }
         }
@@ -178,6 +188,28 @@ private fun AccountRow(account: Account, txnCount: Int, sample: String?, all: Li
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
+    if (linking) {
+        AlertDialog(
+            onDismissRequest = { linking = false },
+            title = { Text("Which account is ${account.name} for?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Hint("Its $txnCount transactions move to that account, and its future alerts go there too.")
+                    linkTargets.forEach { target ->
+                        Text(
+                            target.name,
+                            Modifier.fillMaxWidth().clickable {
+                                vm.mergeAccounts(account, target)
+                                linking = false
+                            }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { linking = false }) { Text("Cancel") } },
         )
     }
     if (merging) {

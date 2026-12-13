@@ -324,9 +324,16 @@ class TransactionRepository(
         accounts.cash()!!
     }
 
-    suspend fun setOwnership(account: Account, ownership: Int) {
-        val fresh = accounts.get(account.id) ?: return
+    /**
+     * Marks whose account this is. Transfers it was one side of are looked at again, so money
+     * moved to an account that turns out to be someone else's stops counting as a self transfer,
+     * and an account that turns out to be yours pairs with your other accounts.
+     */
+    suspend fun setOwnership(account: Account, ownership: Int) = db.withTransaction {
+        val fresh = accounts.get(account.id) ?: return@withTransaction
+        if (fresh.ownership == ownership) return@withTransaction
         accounts.update(fresh.copy(ownership = ownership))
+        recheckTransfersAfterOwnership(fresh.id, wasNotMine = fresh.ownership == Ownership.NOT_MINE, nowNotMine = ownership == Ownership.NOT_MINE)
     }
 
     suspend fun renameAccount(account: Account, name: String) {

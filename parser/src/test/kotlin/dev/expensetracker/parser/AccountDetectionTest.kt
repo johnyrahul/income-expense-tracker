@@ -1,6 +1,7 @@
 package dev.expensetracker.parser
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,6 +81,16 @@ class AccountDetectionTest {
     @Test fun debitCardSpendStaysBank() {
         val t = parse("Rs.350.00 spent on HDFC Bank Debit Card x4455 at CAFE COFFEE DAY on 2026-11-28", "AD-HDFCBK")
         assertEquals(AccountKind.BANK, t.accountKind)
+    }
+
+    @Test fun debitCardAlertIsRecognised() {
+        val atm = "Dear Card Holder, Thank you for using your HDFC Bank Debit Card ending 4455 for ATM withdrawal for Rs 2000.00 in THRISSUR on 07-10-2026 18:16:46."
+        assertTrue(TransactionParser.namesDebitCard(atm, "4455"))
+        assertTrue(TransactionParser.namesDebitCard("Rs.350.00 spent on HDFC Bank Debit Card x4455 at CAFE", "4455"))
+        assertFalse(TransactionParser.namesDebitCard(atm, "1234"))
+        assertFalse(TransactionParser.namesDebitCard("Rs.350.00 spent on HDFC Bank Credit Card x4455 at CAFE", "4455"))
+        assertFalse(TransactionParser.namesDebitCard("Sent Rs.400.00 From HDFC Bank A/C *4455 To RAMESH", "4455"))
+        assertFalse(TransactionParser.namesDebitCard(atm, ""))
     }
 
     @Test fun sbiUpiAppAlertHasNoBank() {
